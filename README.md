@@ -4,7 +4,7 @@
 
 前端是一个 Tauri 桌面壳（React + TypeScript），只负责界面渲染，所有业务能力都通过本地 HTTP 调用本服务。
 
-- 前端仓库：[l4d2-mod-tool-ui](https://github.com/Kick/l4d2-mod-tool-ui)
+- 前端仓库：[l4d2-mod-tool-ui](https://github.com/KongKick/l4d2-mod-tool-ui)
 - 开源协议：GPL-3.0
 
 ## 界面预览
