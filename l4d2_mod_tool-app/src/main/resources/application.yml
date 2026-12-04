@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: l4d2_mod_tool
+  profiles:
+    active: dev
+  main:
+    # 关闭启动横幅与启动信息日志，减少启动期输出
+    banner-mode: off
+    log-startup-info: false
+    # 延迟初始化：Bean 在首次使用时才创建，缩短冷启动时间
+    lazy-initialization: true
+  jmx:
+    # 桌面工具不需要 JMX，关闭可省掉 MBeanServer 初始化
+    enabled: false
+  autoconfigure:
+    # AI 相关依赖保留在 pom 中，但当前未启用，先排除其自动装配以缩短启动时间。
+    # 后续接入 AI 时删除下面这段 exclude 即可。
+    exclude:
+      - org.springframework.ai.mcp.client.common.autoconfigure.StdioTransportAutoConfiguration
+      - org.springframework.ai.mcp.client.common.autoconfigure.McpClientAutoConfiguration
+      - org.springframework.ai.mcp.client.common.autoconfigure.McpToolCallbackAutoConfiguration
+      - org.springframework.ai.mcp.client.common.autoconfigure.annotations.McpClientAnnotationScannerAutoConfiguration
+      - org.springframework.ai.mcp.client.httpclient.autoconfigure.SseHttpClientTransportAutoConfiguration
+      - org.springframework.ai.mcp.client.httpclient.autoconfigure.StreamableHttpHttpClientTransportAutoConfiguration
+      - org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration
+      - org.springframework.ai.model.chat.memory.autoconfigure.ChatMemoryAutoConfiguration
+      - org.springframework.ai.model.chat.observation.autoconfigure.ChatObservationAutoConfiguration
+      - org.springframework.ai.model.embedding.observation.autoconfigure.EmbeddingObservationAutoConfiguration
+      - org.springframework.ai.model.image.observation.autoconfigure.ImageObservationAutoConfiguration
+      - org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfiguration
+      - org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration
+      - com.google.adk.models.springai.autoconfigure.SpringAIAutoConfiguration

@@ -1,0 +1,37 @@
+# 单一 Agent 示例配置
+# 用法：把 enabled 改成 true，填上你自己的模型地址与 api-key，启动后即会自动装配该 Agent
+ai:
+  agent:
+    config:
+      enabled: false
+      tables:
+        testAgent03:
+          app-name: testAgent01
+          agent:
+            agent-id: 100002
+            agent-name: 单一智能体
+            agent-desc: 单一智能体
+          module:
+            ai-api:
+              base-url: https://your-llm-endpoint
+              api-key: YOUR_API_KEY
+              completions-path: v1/chat/completions
+              embeddings-path: v1/embeddings
+            chat-model:
+              model: your-model-name
+              # 需要挂载 Skill 时，把 skill 目录放在 classpath:agent/skills 下再打开
+              #skill-list:
+              #  - type: resource
+              #    path: agent/skills
+              #  - type: directory
+              #    path: /your/local/skills
+            agents:
+              - name: onlyAgent
+                description: 我的专业助理
+                instruction:
+                  你是一个专业的通用人工智能体，可以完成改写代码、整理文档、整理数据等任务
+            runner:
+              agent-name: onlyAgent
+              plugin-name-list:
+                - myTestPlugin
+                - myLogPlugin

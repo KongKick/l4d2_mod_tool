@@ -1,0 +1,103 @@
+package net.kick.bis.trigger.http;
+
+/*
+ * 文件职责：本地工具配置接口，读取/保存 addons 目录（持久化到 SQLite 的 app_config 表）。
+ * 所属层：trigger / 接口层。
+ * 关键依赖：domain.cfgStore 的 IConfigStore（SQLite app_config 表）。
+ * 数据流：GET 读取 app_config；POST 校验目录存在后写入 addon_dir 配置项。
+ */
+
+import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.api.dto.SaveAddonDirRequestDTO;
+import net.kick.bis.api.dto.SaveRecycleRetentionRequestDTO;
+import net.kick.bis.api.dto.ToolConfigResponseDTO;
+import net.kick.bis.api.response.Response;
+import net.kick.bis.domain.cfgStore.model.valobj.Config;
+import net.kick.bis.domain.cfgStore.service.IConfigStore;
+import net.kick.bis.trigger.http.converter.ToolConfigDtoConverter;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.File;
+
+/**
+ * 本地工具配置接口：读取与保存 addons 目录。
+ *
+ * <p>生命周期：Spring 单例 Bean。
+ * 线程安全：无本地状态；并发保存由 SQLite 单连接池串行化。
+ *
+ * <p>持有的可变状态：无。
+ */
+@Slf4j
+@RestController
+@RequestMapping("/api/v1/toolConfig")
+public class ToolConfigController {
+
+    @Autowired
+    private IConfigStore configStore;
+
+    @Autowired
+    private ToolConfigDtoConverter dtoConverter;
+
+    /**
+     * 读取当前配置（仅 addons 目录）。
+     *
+     * @return 配置 DTO；不会失败
+     * 副作用：只读 SQLite app_config 表
+     */
+    @GetMapping
+    public Response<ToolConfigResponseDTO> getConfig() {
+        return Response.success(dtoConverter.toResponseDTO(configStore.get()));
+    }
+
+    /**
+     * 保存 addons 目录（转换为绝对路径后写入 app_config）。
+     *
+     * @param requestDTO 含 path，必须是已存在的目录
+     * @return 成功返回 true；路径为空或目录不存在返回 0002，写库失败由全局处理器转换
+     * 异常：由全局异常处理器统一转换
+     * 副作用：写入或更新 app_config 表中的 addon_dir 配置项
+     */
+    @PostMapping("/addonDir")
+    public Response<Boolean> saveAddonDir(@RequestBody SaveAddonDirRequestDTO requestDTO) {
+        String path = requestDTO == null ? null : requestDTO.getPath();
+        if (StringUtils.isBlank(path)) {
+            return Response.error("0002", "目录路径为空");
+        }
+        File dir = new File(path);
+        if (!dir.exists() || !dir.isDirectory()) {
+            return Response.error("0002", "目录不存在：" + path);
+        }
+        Config config = new Config();
+        config.setAddonDir(dir.getAbsolutePath());
+        configStore.save(config);
+        log.info("addons 目录已更新: {}", dir.getAbsolutePath());
+        return Response.success(true);
+    }
+
+    /**
+     * 保存回收站自动清理的保留天数。
+     *
+     * @param requestDTO 含 days；0 表示永不自动清理
+     * @return 成功返回 true；days 为空或负数返回 0002
+     * 副作用：写入或更新 app_config 表中的 recycle_retention_days 配置项
+     */
+    @PostMapping("/recycleRetention")
+    public Response<Boolean> saveRecycleRetention(@RequestBody SaveRecycleRetentionRequestDTO requestDTO) {
+        Integer days = requestDTO == null ? null : requestDTO.getDays();
+        if (days == null || days < 0) {
+            return Response.error("0002", "保留天数不能为负数");
+        }
+        Config config = new Config();
+        config.setRecycleRetentionDays(days);
+        configStore.save(config);
+        log.info("回收站保留天数已更新: {}", days);
+        return Response.success(true);
+    }
+}

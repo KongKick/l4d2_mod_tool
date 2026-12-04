@@ -1,0 +1,150 @@
+package net.kick.bis.config;
+
+/*
+ * 文件职责：集中声明需要反射读写的领域模型的 GraalVM Native Image 反射绑定。
+ * 所属层：app 层的配置类（Spring @Configuration），只服务原生镜像构建期。
+ * 关键依赖：Spring AOT 的 @RegisterReflectionForBinding。
+ * 数据流：无运行时数据流；仅在 AOT 构建期生成反射元数据。
+ */
+
+import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
+import net.kick.bis.domain.cfgStore.model.valobj.Config;
+import net.kick.bis.domain.conflict.model.valobj.ConflictGroup;
+import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
+import net.kick.bis.domain.conflict.model.valobj.ConflictVpk;
+import net.kick.bis.domain.dataDir.model.valobj.DataDirStatus;
+import net.kick.bis.domain.download.model.valobj.DownloadDeleteResult;
+import net.kick.bis.domain.download.model.valobj.DownloadTask;
+import net.kick.bis.domain.maintenance.model.valobj.MaintenanceCleanResult;
+import net.kick.bis.domain.maintenance.model.valobj.MaintenanceScanResult;
+import net.kick.bis.domain.minidump.model.valobj.MinidumpResult;
+import net.kick.bis.domain.mod.model.valobj.ModelStat;
+import net.kick.bis.domain.mod.model.valobj.ModelStatsResult;
+import net.kick.bis.domain.mod.model.valobj.ModModelStats;
+import net.kick.bis.domain.recycle.model.valobj.RecycleManifest;
+import net.kick.bis.domain.recycle.model.valobj.RecycleRestorePlan;
+import net.kick.bis.domain.recycle.model.valobj.RecycleRestoreResult;
+import net.kick.bis.domain.server.model.valobj.RecentServer;
+import net.kick.bis.domain.server.model.valobj.SavedServer;
+import net.kick.bis.domain.server.model.valobj.ServerConfigEntry;
+import net.kick.bis.domain.server.model.valobj.ServerConfigExport;
+import net.kick.bis.domain.server.model.valobj.ServerImportResult;
+import net.kick.bis.domain.server.model.valobj.ServerStatus;
+import net.kick.bis.domain.server.model.valobj.ServerStorage;
+import net.kick.bis.domain.snapshot.model.valobj.SnapshotManifest;
+import net.kick.bis.domain.snapshot.model.valobj.SnapshotProgress;
+import net.kick.bis.domain.snapshot.model.valobj.SnapshotRestoreAction;
+import net.kick.bis.domain.snapshot.model.valobj.SnapshotRestorePlan;
+import net.kick.bis.domain.snapshot.model.valobj.SnapshotRestoreResult;
+import net.kick.bis.domain.snapshot.model.valobj.SnapshotSummary;
+import net.kick.bis.domain.spray.model.valobj.SprayExportResult;
+import net.kick.bis.domain.spray.model.valobj.SprayInstallResult;
+import net.kick.bis.domain.spray.model.valobj.SprayPreview;
+import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
+import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopList;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopListItem;
+
+import net.kick.bis.infrastructure.dao.ProblemScanJsonMigration;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * GraalVM Native Image 反射提示。
+ *
+ * <p>Spring AOT 只自动登记 Controller 的入参与返回值；以下模型不在该范围内，必须显式登记，
+ * 否则 native 版会被静默跳过，表现为字段全为 null（不报错）。目前依赖反射读写的场景：
+ * <ul>
+ *   <li>转换器的 {@code BeanUtils.copyProperties}：源对象是领域 valobj，不是 Controller 返回值</li>
+ *   <li>Jackson 手工读写：旧 JSON 迁移、snapshot manifest、下载 SSE</li>
+ * </ul>
+ *
+ * <p>生命周期：Spring 配置类单例（proxyBeanMethods = false），本身无运行时行为。
+ * 线程安全：无状态，不存在并发问题。
+ *
+ * <p>持有的可变状态：无。
+ */
+// TODO(重构): 反射登记清单需要人工与各 Converter/Store 的模型保持同步，新增模型时漏登记在 native 下只会静默读空；
+// 建议改为在每个 Converter 上加 @RegisterReflectionForBinding，或加一个覆盖性测试。
+@Configuration(proxyBeanMethods = false)
+@RegisterReflectionForBinding({
+        // ===== Jackson 持久化 / 旧 JSON 迁移 =====
+        Config.class,
+        TagEntry.class,
+        ServerStorage.class,
+        SavedServer.class,
+        RecentServer.class,
+        ServerConfigExport.class,
+        ServerConfigEntry.class,
+        ProblemScanJsonMigration.LegacySession.class,
+        ProblemScanJsonMigration.LegacyItem.class,
+        SnapshotManifest.class,
+        SnapshotManifest.AddonList.class,
+        SnapshotManifest.Item.class,
+        SnapshotManifest.Sidecar.class,
+        SnapshotProgress.class,
+        DownloadTask.class,
+        RecycleManifest.class,
+        RecycleManifest.PayloadFile.class,
+        RecycleManifest.ModPayload.class,
+        RecycleManifest.LoadOrderEntry.class,
+        RecycleManifest.SnapshotPayload.class,
+
+        // ===== BeanUtils.copyProperties 的源对象（领域 valobj） =====
+        // 数据目录
+        DataDirStatus.class,
+        // Agent 配置
+        AiAgentConfigTableVO.class,
+        // 冲突检测
+        ConflictResult.class,
+        ConflictGroup.class,
+        ConflictVpk.class,
+        // 下载
+        DownloadDeleteResult.class,
+        // 数据清理
+        MaintenanceScanResult.class,
+        MaintenanceCleanResult.class,
+        // Minidump（含嵌套结构）
+        MinidumpResult.class,
+        MinidumpResult.SystemInfo.class,
+        MinidumpResult.ExceptionInfo.class,
+        MinidumpResult.ThreadInfo.class,
+        MinidumpResult.ModuleInfo.class,
+        MinidumpResult.MemoryRange.class,
+        MinidumpResult.RawStream.class,
+        // 模型统计
+        ModelStatsResult.class,
+        ModelStat.class,
+        ModModelStats.class,
+        // 回收站
+        RecycleRestorePlan.class,
+        RecycleRestorePlan.PlanItem.class,
+        RecycleRestoreResult.class,
+        // 服务器
+        ServerStatus.class,
+        ServerImportResult.class,
+        // 快照
+        SnapshotSummary.class,
+        SnapshotRestorePlan.class,
+        SnapshotRestoreAction.class,
+        SnapshotRestoreResult.class,
+        // 喷漆
+        SprayPreview.class,
+        SprayExportResult.class,
+        SprayInstallResult.class,
+        // VPK 打包
+        VpkUnpackResult.class,
+        VpkPackResult.class,
+        // 工坊
+        WorkshopItem.class,
+        WorkshopGroup.class,
+        WorkshopListItem.class,
+        WorkshopList.class,
+        WorkshopDetailView.class,
+})
+public class NativeHintsConfig {
+}

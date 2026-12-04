@@ -1,0 +1,1200 @@
+[
+    {
+        "name":  "com.baomidou.mybatisplus.aot.MyBatisPlusNativeImageConfiguration",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.aot.MyBatisPlusNativeImageConfiguration$MyBatisMapperFactoryBeanPostProcessor",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "postProcessMergedBeanDefinition",
+                            "parameterTypes":  [
+                                                   "org.springframework.beans.factory.support.RootBeanDefinition",
+                                                   "java.lang.Class",
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "setBeanFactory",
+                            "parameterTypes":  [
+                                                   "org.springframework.beans.factory.BeanFactory"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.ConfigurationCustomizer",
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.DdlAutoConfiguration",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.autoconfigure.MybatisPlusProperties",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.core.io.ResourceLoader",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.beans.factory.ObjectProvider",
+                                                   "org.springframework.context.ApplicationContext"
+                                               ]
+                        },
+                        {
+                            "name":  "afterPropertiesSet",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.MybatisPlusLanguageDriverAutoConfiguration",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.MybatisPlusProperties",
+        "allDeclaredFields":  true,
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "equals",
+                            "parameterTypes":  [
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "getConfiguration",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getGlobalConfig",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "hashCode",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "setConfiguration",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.autoconfigure.MybatisPlusProperties$CoreConfiguration"
+                                               ]
+                        },
+                        {
+                            "name":  "setGlobalConfig",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.config.GlobalConfig"
+                                               ]
+                        },
+                        {
+                            "name":  "toString",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.MybatisPlusProperties$CoreConfiguration",
+        "allDeclaredFields":  true,
+        "queryAllDeclaredMethods":  true,
+        "queryAllDeclaredConstructors":  true,
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "setLazyLoadingEnabled",
+                            "parameterTypes":  [
+                                                   "java.lang.Boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "setMapUnderscoreToCamelCase",
+                            "parameterTypes":  [
+                                                   "java.lang.Boolean"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.autoconfigure.SafetyEncryptProcessor",
+        "queryAllPublicConstructors":  true,
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.MybatisXMLLanguageDriver",
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.AbstractWrapper",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "getEntity",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getSqlComment",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getSqlFirst",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getSqlSegment",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.ISqlSegment",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.Wrapper",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "isEmptyOfNormal",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "isNonEmptyOfNormal",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.interfaces.Compare",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.interfaces.Func",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.interfaces.Join",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.interfaces.Nested",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.query.Query",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.conditions.query.QueryWrapper",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "getSqlSelect",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.config.GlobalConfig",
+        "allDeclaredFields":  true,
+        "queryAllDeclaredMethods":  true,
+        "queryAllDeclaredConstructors":  true,
+        "methods":  [
+                        {
+                            "name":  "setBanner",
+                            "parameterTypes":  [
+                                                   "boolean"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.handlers.MetaObjectHandler",
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "fillStrategy",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "findTableInfo",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject"
+                                               ]
+                        },
+                        {
+                            "name":  "getFieldValByName",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "org.apache.ibatis.reflection.MetaObject"
+                                               ]
+                        },
+                        {
+                            "name":  "openInsertFill",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "openInsertFill",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.mapping.MappedStatement"
+                                               ]
+                        },
+                        {
+                            "name":  "openUpdateFill",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "openUpdateFill",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.mapping.MappedStatement"
+                                               ]
+                        },
+                        {
+                            "name":  "setFieldValByName",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "org.apache.ibatis.reflection.MetaObject"
+                                               ]
+                        },
+                        {
+                            "name":  "strictFill",
+                            "parameterTypes":  [
+                                                   "boolean",
+                                                   "com.baomidou.mybatisplus.core.metadata.TableInfo",
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.util.List"
+                                               ]
+                        },
+                        {
+                            "name":  "strictFillStrategy",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.lang.String",
+                                                   "java.util.function.Supplier"
+                                               ]
+                        },
+                        {
+                            "name":  "strictInsertFill",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.TableInfo",
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.util.List"
+                                               ]
+                        },
+                        {
+                            "name":  "strictInsertFill",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.lang.String",
+                                                   "java.lang.Class",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "strictInsertFill",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.lang.String",
+                                                   "java.util.function.Supplier",
+                                                   "java.lang.Class"
+                                               ]
+                        },
+                        {
+                            "name":  "strictUpdateFill",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.TableInfo",
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.util.List"
+                                               ]
+                        },
+                        {
+                            "name":  "strictUpdateFill",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.lang.String",
+                                                   "java.lang.Class",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "strictUpdateFill",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.reflection.MetaObject",
+                                                   "java.lang.String",
+                                                   "java.util.function.Supplier",
+                                                   "java.lang.Class"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.mapper.BaseMapper",
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "delete",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteBatchIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteById",
+                            "parameterTypes":  [
+                                                   "java.io.Serializable"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteById",
+                            "parameterTypes":  [
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteById",
+                            "parameterTypes":  [
+                                                   "java.lang.Object",
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteByIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteByIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "deleteByMap",
+                            "parameterTypes":  [
+                                                   "java.util.Map"
+                                               ]
+                        },
+                        {
+                            "name":  "exists",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "insert",
+                            "parameterTypes":  [
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "insert",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "insert",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "int"
+                                               ]
+                        },
+                        {
+                            "name":  "insertOrUpdate",
+                            "parameterTypes":  [
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "insertOrUpdate",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "insertOrUpdate",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "int"
+                                               ]
+                        },
+                        {
+                            "name":  "insertOrUpdate",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "java.util.function.BiPredicate"
+                                               ]
+                        },
+                        {
+                            "name":  "insertOrUpdate",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "java.util.function.BiPredicate",
+                                                   "int"
+                                               ]
+                        },
+                        {
+                            "name":  "selectBatchIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "selectBatchIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectById",
+                            "parameterTypes":  [
+                                                   "java.io.Serializable"
+                                               ]
+                        },
+                        {
+                            "name":  "selectByIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "selectByIds",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectByMap",
+                            "parameterTypes":  [
+                                                   "java.util.Map"
+                                               ]
+                        },
+                        {
+                            "name":  "selectByMap",
+                            "parameterTypes":  [
+                                                   "java.util.Map",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectCount",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "org.apache.ibatis.session.RowBounds"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.IPage",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.IPage",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMaps",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMaps",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMaps",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.IPage",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMaps",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.IPage",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMapsPage",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.IPage",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectObjs",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectObjs",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectOne",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectOne",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper",
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "selectPage",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.metadata.IPage",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "selectWithCursor",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "update",
+                            "parameterTypes":  [
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "update",
+                            "parameterTypes":  [
+                                                   "java.lang.Object",
+                                                   "com.baomidou.mybatisplus.core.conditions.Wrapper"
+                                               ]
+                        },
+                        {
+                            "name":  "updateById",
+                            "parameterTypes":  [
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "updateById",
+                            "parameterTypes":  [
+                                                   "java.util.Collection"
+                                               ]
+                        },
+                        {
+                            "name":  "updateById",
+                            "parameterTypes":  [
+                                                   "java.util.Collection",
+                                                   "int"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.core.mapper.Mapper",
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true
+    },
+    {
+        "name":  "com.baomidou.mybatisplus.spring.MybatisPlusApplicationContextAware",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "setApplicationContext",
+                            "parameterTypes":  [
+                                                   "org.springframework.context.ApplicationContext"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.annotations.Delete",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "org.apache.ibatis.annotations.Insert",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "org.apache.ibatis.annotations.Mapper",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "org.apache.ibatis.annotations.Select",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "org.apache.ibatis.annotations.Update",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "org.apache.ibatis.javassist.ClassPool"
+    },
+    {
+        "name":  "org.apache.ibatis.javassist.util.proxy.ProxyFactory"
+    },
+    {
+        "name":  "org.apache.ibatis.logging.slf4j.Slf4jImpl",
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.ognl.OgnlRuntime$ClassPropertyMethodCache",
+        "methods":  [
+                        {
+                            "name":  "get",
+                            "parameterTypes":  [
+                                                   "java.lang.Class",
+                                                   "java.lang.String"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.scripting.defaults.RawLanguageDriver",
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.scripting.xmltags.XMLLanguageDriver",
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.session.SqlSession",
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "selectOne",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.session.SqlSessionFactory",
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.defaults.DefaultSqlSessionFactory"
+                                               ]
+                        },
+                        {
+                            "name":  "from",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.defaults.DefaultSqlSessionFactory"
+                                               ]
+                        },
+                        {
+                            "name":  "of",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.defaults.DefaultSqlSessionFactory"
+                                               ]
+                        },
+                        {
+                            "name":  "valueOf",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.defaults.DefaultSqlSessionFactory"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.apache.ibatis.session.defaults.DefaultSqlSessionFactory",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "getConfiguration",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "java.sql.Connection"
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.ExecutorType"
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.ExecutorType",
+                                                   "java.sql.Connection"
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.ExecutorType",
+                                                   "org.apache.ibatis.session.TransactionIsolationLevel"
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.ExecutorType",
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.TransactionIsolationLevel"
+                                               ]
+                        },
+                        {
+                            "name":  "openSession",
+                            "parameterTypes":  [
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "toSqlSessionFactory",
+                            "parameterTypes":  [
+
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.mybatis.spring.SqlSessionTemplate",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "clearCache",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "close",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "commit",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "commit",
+                            "parameterTypes":  [
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "delete",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "delete",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "destroy",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "flushStatements",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getConfiguration",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getConnection",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getMapper",
+                            "parameterTypes":  [
+                                                   "java.lang.Class"
+                                               ]
+                        },
+                        {
+                            "name":  "insert",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "insert",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "rollback",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "rollback",
+                            "parameterTypes":  [
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "select",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "select",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "org.apache.ibatis.session.RowBounds",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "select",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "org.apache.ibatis.session.ResultHandler"
+                                               ]
+                        },
+                        {
+                            "name":  "selectCursor",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "selectCursor",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "selectCursor",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "org.apache.ibatis.session.RowBounds"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "selectList",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "org.apache.ibatis.session.RowBounds"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMap",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMap",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object",
+                                                   "java.lang.String",
+                                                   "org.apache.ibatis.session.RowBounds"
+                                               ]
+                        },
+                        {
+                            "name":  "selectMap",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "selectOne",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "selectOne",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        },
+                        {
+                            "name":  "update",
+                            "parameterTypes":  [
+                                                   "java.lang.String"
+                                               ]
+                        },
+                        {
+                            "name":  "update",
+                            "parameterTypes":  [
+                                                   "java.lang.String",
+                                                   "java.lang.Object"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.mybatis.spring.annotation.MapperScan",
+        "queryAllDeclaredMethods":  true
+    },
+    {
+        "name":  "org.mybatis.spring.mapper.MapperFactoryBean",
+        "allDeclaredFields":  true,
+        "queryAllDeclaredMethods":  true,
+        "queryAllPublicMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "\u003cinit\u003e",
+                            "parameterTypes":  [
+                                                   "java.lang.Class"
+                                               ]
+                        },
+                        {
+                            "name":  "getObject",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getObjectType",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "isSingleton",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "setAddToConfig",
+                            "parameterTypes":  [
+                                                   "boolean"
+                                               ]
+                        },
+                        {
+                            "name":  "setMapperInterface",
+                            "parameterTypes":  [
+                                                   "java.lang.Class"
+                                               ]
+                        }
+                    ]
+    },
+    {
+        "name":  "org.mybatis.spring.support.SqlSessionDaoSupport",
+        "queryAllDeclaredMethods":  true,
+        "methods":  [
+                        {
+                            "name":  "getSqlSession",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "getSqlSessionTemplate",
+                            "parameterTypes":  [
+
+                                               ]
+                        },
+                        {
+                            "name":  "setSqlSessionFactory",
+                            "parameterTypes":  [
+                                                   "org.apache.ibatis.session.SqlSessionFactory"
+                                               ]
+                        },
+                        {
+                            "name":  "setSqlSessionTemplate",
+                            "parameterTypes":  [
+                                                   "org.mybatis.spring.SqlSessionTemplate"
+                                               ]
+                        }
+                    ]
+    }
+]

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>net.kick.bis</groupId>
+        <artifactId>l4d2_mod_tool</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>l4d2_mod_tool-infrastructure</artifactId>
+
+    <dependencies>
+        <!-- MyBatis-Plus（Spring Boot 3） -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
+
+        <!-- GraalVM Native Image 适配：3.5.17+ 必须显式引入 -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot-native-image</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
+
+        <!-- SQLite 驱动：3.40.1.0+ 官方支持 native-image -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <version>${sqlite-jdbc.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+        </dependency>
+
+        <!-- 系统模块 -->
+        <dependency>
+            <groupId>net.kick.bis</groupId>
+            <artifactId>l4d2_mod_tool-domain</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>l4d2_mod_tool-infrastructure</finalName>
+    </build>
+
+</project>

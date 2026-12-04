@@ -1,0 +1,52 @@
+server:
+  port: 8091
+
+# 线程池配置
+thread:
+  pool:
+    executor:
+      config:
+        core-pool-size: 20
+        max-pool-size: 50
+        keep-alive-time: 5000
+        block-queue-size: 5000
+        policy: CallerRunsPolicy
+
+spring:
+  # Agent 配置（可选）。按需启用，文件位于 classpath:agent/ 下
+  config:
+    import:
+      - optional:classpath:agent/test-agent.yml
+      - optional:classpath:agent/only-one-agent.yaml
+
+  # 本地 SQLite 数据库：路径由启动引导写入系统属性 l4d2.data.dir，
+  # 支持便携模式与用户在设置里切换数据目录；桌面单机单写者
+  datasource:
+    driver-class-name: org.sqlite.JDBC
+    url: jdbc:sqlite:${l4d2.data.dir}/l4d2.db?journal_mode=WAL&busy_timeout=5000&foreign_keys=on
+    hikari:
+      pool-name: SqliteHikari
+      maximum-pool-size: 1
+      minimum-idle: 1
+      connection-timeout: 5000
+
+# MyBatis-Plus 配置
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    # 关闭延迟加载：native 镜像里 MyBatis 检测不到 Javassist，开启时启动直接报错；
+    # 本项目查询都是显式整对象读取，不需要懒加载代理。
+    lazy-loading-enabled: false
+  global-config:
+    banner: false
+
+# MyBatis 配置【需要时打开】
+#mybatis:
+#  mapper-locations: classpath:/mybatis/mapper/*.xml
+#  config-location: classpath:/mybatis/config/mybatis-config.xml
+
+# 日志
+logging:
+  level:
+    root: info
+  config: classpath:logback-spring.xml

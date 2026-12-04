@@ -1,0 +1,69 @@
+package net.kick.bis.types.common;
+
+/*
+ * 层次：通用类型层（l4d2_mod_tool-types）。
+ * 职责：集中定义字符串常量（分隔符、空串、JSON 空结构等），避免各模块硬编码。
+ * 使用方：domain 的 agent 装配代码（如 DefaultSkillCreateFactory 拼链路名、StreamableHTTPToolMcpCreateService 切分请求头）
+ *        与 trigger 层 AgentServiceController（拼接多行回复）。仅 NEWLINE / UNDER_LINE / COLON 等少数常量被真正引用。
+ */
+
+/**
+ * 通用字符常量定义，供各模块拼接、切分字符串时复用，避免硬编码。
+ */
+public final class Constants {
+
+    /** 工具类禁止实例化 */
+    private Constants() {
+    }
+
+    /** 英文逗号 ","，用于拼接/切分列表串 */
+    public final static String COMMA = ",";
+
+    /** 下划线 "_"，用于拼接复合名称（如链路名、工厂名） */
+    public final static String UNDER_LINE = "_";
+
+    /** 换行符 "\n"（Unix 风格），用于拼接多行文本 */
+    public final static String NEWLINE = "\n";
+
+    /** 制表符 "\t" */
+    public final static String TAB = "\t";
+
+    /** Windows 换行符 "\r\n" */
+    public final static String LINE = "\r\n";
+
+    /** 空 JSON 对象串 "{}" */
+    public final static String EMPTY_JSON = "{}";
+
+    /** 空 JSON 数组串 "[]" */
+    public final static String EMPTY_ARRAY = "[]";
+
+    /** 连字符 "-" */
+    public final static String HYPHEN = "-";
+
+    /** 井号 "#" */
+    public final static String POUND = "#";
+
+    /** 正斜杠 "/" */
+    public final static String SLASH ="/";
+
+    /** 反斜杠 "\"（Windows 路径与 zip 条目中的目录分隔符） */
+    public final static String BACKSLASH = "\\";
+
+    /** 单个空格 " " */
+    public final static String SPACE = " ";
+
+    /** 空串 "" */
+    public final static String EMPTY = "";
+
+    /** 字符串 "null"（注意是字面量，不是 null 引用） */
+    public final static String NULL = "null";
+
+    /** 英文分号 ";" */
+    public final static String SEMICOLON = ";";
+
+    /** 英文冒号 ":"，用于切分 host:port 或 HTTP 头 */
+    public final static String COLON = ":";
+
+    public final static String DOT = ".";
+
+}
