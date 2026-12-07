@@ -66,4 +66,10 @@ public final class Constants {
 
     public final static String DOT = ".";
 
+    /** 界面仓库的 GitHub 最新 Release 接口；REST API 路径必须带 /repos/ 前缀 */
+    public final static String RELEASE_API_URL = "https://api.github.com/repos/KongKick/l4d2-mod-tool-ui/releases/latest";
+
+    /** 界面仓库 Releases 页面，接口失败时作为兜底跳转地址 */
+    public final static String RELEASES_URL = "https://github.com/KongKick/l4d2-mod-tool-ui/releases";
+
 }

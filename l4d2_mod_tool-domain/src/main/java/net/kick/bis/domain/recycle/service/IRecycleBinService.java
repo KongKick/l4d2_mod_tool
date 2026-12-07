@@ -1,5 +1,6 @@
 package net.kick.bis.domain.recycle.service;
 
+import net.kick.bis.domain.recycle.model.valobj.RecycleItemDetail;
 import net.kick.bis.domain.recycle.model.valobj.RecycleItemSummary;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestorePlan;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestoreResult;
@@ -32,6 +33,16 @@ public interface IRecycleBinService {
      * 副作用：只读索引，必要时按目录重建
      */
     List<RecycleItemSummary> list(RecycleKindEnum kind);
+
+    /**
+     * 读取单个条目详情：基础信息来自索引，专属数据来自条目目录下的 manifest.json。
+     *
+     * @param id 条目 ID
+     * @return 详情；清单缺失时 manifest 为 null，仅返回基础信息
+     * @throws IllegalArgumentException ID 为空或条目不存在
+     * 副作用：只读索引与清单；必要时按目录兜底
+     */
+    RecycleItemDetail detail(String id);
 
     /**
      * 把 Mod 移入回收站：移动 VPK 与同名伴随文件，记录标签、隐藏状态与 addonlist 位置，

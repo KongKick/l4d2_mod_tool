@@ -29,7 +29,7 @@ public class RecycleManifest {
     /** 条目类型：mod / snapshot / backup */
     private String kind;
 
-    /** 展示名称 */
+    /** 展示名称：Mod 为 addoninfo 标题（缺失时退回文件名）；快照为快照名称 */
     private String title;
 
     /** 移入回收站时间（ISO-8601） */

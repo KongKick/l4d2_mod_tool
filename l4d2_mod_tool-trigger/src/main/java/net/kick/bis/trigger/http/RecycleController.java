@@ -8,6 +8,7 @@ package net.kick.bis.trigger.http;
  */
 
 import net.kick.bis.api.dto.RecycleIdsRequestDTO;
+import net.kick.bis.api.dto.RecycleItemDetailResponseDTO;
 import net.kick.bis.api.dto.RecycleItemResponseDTO;
 import net.kick.bis.api.dto.RecycleRestorePlanResponseDTO;
 import net.kick.bis.api.dto.RecycleRestoreRequestDTO;
@@ -21,6 +22,7 @@ import net.kick.bis.types.enums.RecycleKindEnum;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -74,6 +76,19 @@ public class RecycleController {
             log.warn("回收站过期清理失败", e);
         }
         return Response.success(dtoConverter.toItemDTOList(recycleBinService.list(filter)));
+    }
+
+    /**
+     * 读取单个条目的详情：基础信息 + 清单内的标签、addonlist、快照元数据与文件清单。
+     *
+     * @param id 条目 ID
+     * @return 条目详情
+     * 异常：条目不存在或清单损坏时抛 IllegalArgumentException，由全局处理器转为 0002
+     * 副作用：只读索引与 manifest.json
+     */
+    @GetMapping("/{id}")
+    public Response<RecycleItemDetailResponseDTO> detail(@PathVariable("id") String id) {
+        return Response.success(dtoConverter.toDetailDTO(recycleBinService.detail(id)));
     }
 
     /**

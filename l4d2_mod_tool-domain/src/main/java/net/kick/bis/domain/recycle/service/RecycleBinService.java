@@ -7,6 +7,7 @@ import net.kick.bis.domain.mod.model.valobj.ModIdentity;
 import net.kick.bis.domain.mod.model.valobj.ModLoadOrderEntry;
 import net.kick.bis.domain.mod.service.IModLoadOrderService;
 import net.kick.bis.domain.recycle.adapter.repository.IRecycleItemRepository;
+import net.kick.bis.domain.recycle.model.valobj.RecycleItemDetail;
 import net.kick.bis.domain.recycle.model.valobj.RecycleItemSummary;
 import net.kick.bis.domain.recycle.model.valobj.RecycleManifest;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestorePlan;
@@ -15,6 +16,7 @@ import net.kick.bis.domain.snapshot.model.valobj.SnapshotSummary;
 import net.kick.bis.domain.snapshot.service.ISnapshotService;
 import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
 import net.kick.bis.domain.tagIndexStore.service.ITagIndexStore;
+import net.kick.bis.domain.vpk.service.support.VpkParser;
 import net.kick.bis.types.common.DataDirs;
 import net.kick.bis.types.common.FileTypeConstants;
 import net.kick.bis.types.enums.ModLocationEnum;
@@ -116,11 +118,48 @@ public class RecycleBinService implements IRecycleBinService {
                 summary.setCorrupt(true);
                 summary.setError("回收站目录已被删除");
             }
+            // 旧条目入站时 title 存的是文件名，这里按条目内的 VPK 补一次 Mod 名称，与 Mod 库展示保持一致
+            if (summary.getKind() == RecycleKindEnum.MOD && !summary.isCorrupt()) {
+                backfillModTitle(summary);
+            }
             result.add(summary);
         }
         result.sort(Comparator.comparing(RecycleItemSummary::getDeletedAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
         return result;
+    }
+
+    @Override
+    public RecycleItemDetail detail(String id) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("条目 ID 为空");
+        }
+        RecycleItemSummary summary = recycleItemRepository.findById(id);
+        // 索引只是加速层：索引缺失时按目录名兜底，与恢复流程保持一致
+        Path entryDir = summary == null || summary.getPayloadDir() == null
+                ? recycleRoot().resolve(id)
+                : Paths.get(summary.getPayloadDir());
+        RecycleManifest manifest = readManifest(entryDir);
+        if (summary == null && manifest == null) {
+            throw new IllegalArgumentException("条目不存在或清单损坏：" + id);
+        }
+        boolean corrupt = !Files.isDirectory(entryDir);
+        return RecycleItemDetail.builder()
+                .id(id)
+                .kind(manifest != null ? manifest.kindEnum() : summary.getKind())
+                .title(manifest != null ? manifest.getTitle() : summary.getTitle())
+                .originalName(manifest != null ? manifest.getOriginalName() : summary.getOriginalName())
+                .originalPath(manifest != null ? manifest.getOriginalPath() : summary.getOriginalPath())
+                .originalLocation(manifest != null ? manifest.getOriginalLocation() : summary.getOriginalLocation())
+                .originalRoot(manifest != null ? manifest.getOriginalRoot() : summary.getOriginalRoot())
+                .sizeBytes(manifest != null ? manifest.getSizeBytes() : summary.getSizeBytes())
+                .fileCount(manifest != null ? manifest.getFileCount() : summary.getFileCount())
+                .payloadDir(entryDir.toAbsolutePath().toString())
+                .deletedAt(manifest != null ? manifest.getDeletedAt() : summary.getDeletedAt())
+                .corrupt(corrupt)
+                .error(corrupt ? "回收站目录已被删除" : null)
+                .manifest(manifest)
+                .build();
     }
 
     /** 扫描回收站目录，按 manifest 重建索引；索引只是加速层，磁盘始终可用 */
@@ -157,6 +196,50 @@ public class RecycleBinService implements IRecycleBinService {
         return result;
     }
 
+    /**
+     * 补全旧条目的 Mod 展示名称。
+     *
+     * <p>早期入站只把文件名写进 title，列表里无法像 Mod 库那样「名称在上、文件名在下」。
+     * 这里按条目目录内的 VPK 解析 addoninfo 标题，成功后回写 manifest 与索引，避免每次列表重复解析。
+     *
+     * @param summary 回收站条目摘要
+     * 副作用：只读解析 VPK；解析出非空标题时改写 manifest.json 与 SQLite 索引。
+     */
+    private void backfillModTitle(RecycleItemSummary summary) {
+        String originalName = summary.getOriginalName();
+        if (originalName == null || originalName.isBlank()) {
+            return;
+        }
+        String current = summary.getTitle();
+        if (current != null && !current.isBlank() && !current.equalsIgnoreCase(originalName)) {
+            return;
+        }
+        Path entryDir = summary.getPayloadDir() == null
+                ? recycleRoot().resolve(summary.getId())
+                : Paths.get(summary.getPayloadDir());
+        RecycleManifest manifest = readManifest(entryDir);
+        if (manifest == null) {
+            return;
+        }
+        Path vpk = entryDir.resolve(originalName);
+        if (!Files.isRegularFile(vpk)) {
+            return;
+        }
+        String title = resolveModTitle(vpk, originalName);
+        if (title.equalsIgnoreCase(originalName)) {
+            // 没有 addoninfo 标题，保持文件名为展示名称
+            return;
+        }
+        summary.setTitle(title);
+        manifest.setTitle(title);
+        try {
+            writeManifest(entryDir, manifest);
+        } catch (IOException e) {
+            log.warn("回写回收站 Mod 名称失败: {}", entryDir, e);
+        }
+        saveIndex(entryDir, manifest);
+    }
+
     @Override
     public void trashMod(String addonDir, String fileName, String filePath) throws IOException {
         Path root = Paths.get(addonDir);
@@ -170,6 +253,8 @@ public class RecycleBinService implements IRecycleBinService {
         Path source = resolveModSource(root, fileName, filePath);
         ModLocationEnum location = locationOf(root, source);
         long size = Files.size(source);
+        // 移动前解析展示名称：文件离开 addons 后只能从回收站目录里再读
+        String title = resolveModTitle(source, fileName);
 
         // 先收集恢复所需的在线状态，再移动文件；任一步失败都不留下半条记录
         String base = baseName(fileName);
@@ -228,7 +313,7 @@ public class RecycleBinService implements IRecycleBinService {
                 .schemaVersion(MANIFEST_VERSION)
                 .id(id)
                 .kind(RecycleKindEnum.MOD.getValue())
-                .title(fileName)
+                .title(title)
                 .deletedAt(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                 .originalName(fileName)
                 .originalPath(source.toAbsolutePath().toString())
@@ -638,6 +723,26 @@ public class RecycleBinService implements IRecycleBinService {
     }
 
     // ==================== 内部工具 ====================
+
+    /**
+     * 解析 Mod 展示名称：取 addoninfo 的 addontitle，缺失或解析失败时退回文件名。
+     *
+     * @param file     VPK 文件路径
+     * @param fileName 文件名，作为兜底展示名称
+     * @return 非空展示名称
+     * 副作用：只读打开 VPK 读取 addoninfo，不修改文件。
+     */
+    private String resolveModTitle(Path file, String fileName) {
+        try {
+            String title = VpkParser.index(file).title();
+            if (title != null && !title.isBlank()) {
+                return title;
+            }
+        } catch (Exception e) {
+            log.warn("解析 Mod 名称失败，回退文件名: {}", fileName, e);
+        }
+        return fileName;
+    }
 
     /** 恢复结果的内部标记 */
     private enum RestoreModOutcome {

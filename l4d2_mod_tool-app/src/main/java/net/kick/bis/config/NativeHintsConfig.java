@@ -41,6 +41,7 @@ import net.kick.bis.domain.spray.model.valobj.SprayExportResult;
 import net.kick.bis.domain.spray.model.valobj.SprayInstallResult;
 import net.kick.bis.domain.spray.model.valobj.SprayPreview;
 import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
+import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
@@ -145,6 +146,8 @@ import org.springframework.context.annotation.Configuration;
         WorkshopListItem.class,
         WorkshopList.class,
         WorkshopDetailView.class,
+        // 版本检查（Converter 用 BeanUtils 复制领域结果）
+        UpdateCheckResult.class,
 })
 public class NativeHintsConfig {
 }
