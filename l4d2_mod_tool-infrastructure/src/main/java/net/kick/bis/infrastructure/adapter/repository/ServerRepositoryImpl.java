@@ -8,6 +8,7 @@ import net.kick.bis.infrastructure.dao.mapper.RecentServerMapper;
 import net.kick.bis.infrastructure.dao.mapper.ServerMapper;
 import net.kick.bis.infrastructure.dao.po.RecentServerPO;
 import net.kick.bis.infrastructure.dao.po.ServerPO;
+import net.kick.bis.types.enums.ServerSortEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,9 @@ import java.util.List;
 public class ServerRepositoryImpl implements IServerRepository {
 
     private static final String COLUMN_WEIGHT = "weight";
+    private static final String COLUMN_NAME = "name";
+    private static final String COLUMN_CREATE_TIME = "create_time";
+    private static final String COLUMN_UPDATE_TIME = "update_time";
     private static final String COLUMN_LAST_CONNECTED_AT = "last_connected_at";
 
     @Autowired
@@ -38,6 +42,38 @@ public class ServerRepositoryImpl implements IServerRepository {
     public List<SavedServer> findServers() {
         List<ServerPO> rows = serverMapper.selectList(
                 new QueryWrapper<ServerPO>().orderByDesc(COLUMN_WEIGHT));
+        List<SavedServer> result = new ArrayList<>(rows.size());
+        for (ServerPO po : rows) {
+            result.add(toSavedServer(po));
+        }
+        return result;
+    }
+
+    /**
+     * 按指定字段与方向查询收藏。
+     *
+     * <p>用显式列名排序便于 native 适配；名称不区分大小写由 SQLite 默认的比较行为兜底，
+     * 时间列是 ISO-8601 文本，字典序与时间先后一致。
+     */
+    @Override
+    public List<SavedServer> findServers(ServerSortEnum sort, boolean ascending) {
+        if (sort == null) {
+            return findServers();
+        }
+        String column = switch (sort) {
+            case NAME -> COLUMN_NAME;
+            case UPDATED_AT -> COLUMN_UPDATE_TIME;
+            default -> COLUMN_CREATE_TIME;
+        };
+        QueryWrapper<ServerPO> wrapper = new QueryWrapper<>();
+        // 空值排最后：先按「是否为空」分组，再按目标列排序，正序倒序都不会让 NULL 顶到最前
+        wrapper.orderByAsc("CASE WHEN " + column + " IS NULL THEN 1 ELSE 0 END");
+        if (ascending) {
+            wrapper.orderByAsc(column);
+        } else {
+            wrapper.orderByDesc(column);
+        }
+        List<ServerPO> rows = serverMapper.selectList(wrapper);
         List<SavedServer> result = new ArrayList<>(rows.size());
         for (ServerPO po : rows) {
             result.add(toSavedServer(po));
@@ -119,6 +155,8 @@ public class ServerRepositoryImpl implements IServerRepository {
                 .name(po.getName() == null ? "" : po.getName())
                 .address(po.getAddress())
                 .weight(po.getWeight() == null ? 0 : po.getWeight())
+                .createdAt(po.getCreateTime() == null ? null : po.getCreateTime().toString())
+                .updatedAt(po.getUpdateTime() == null ? null : po.getUpdateTime().toString())
                 .build();
     }
 }

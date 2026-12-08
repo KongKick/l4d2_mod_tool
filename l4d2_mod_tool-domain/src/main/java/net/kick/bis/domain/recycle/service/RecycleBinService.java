@@ -22,6 +22,7 @@ import net.kick.bis.types.common.FileTypeConstants;
 import net.kick.bis.types.enums.ModLocationEnum;
 import net.kick.bis.types.enums.RecycleConflictStrategyEnum;
 import net.kick.bis.types.enums.RecycleKindEnum;
+import net.kick.bis.types.enums.RecycleSortEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -103,6 +104,23 @@ public class RecycleBinService implements IRecycleBinService {
 
     @Override
     public List<RecycleItemSummary> list(RecycleKindEnum kind) {
+        return list(kind, RecycleSortEnum.CREATED_AT, false);
+    }
+
+    /**
+     * 列出回收站条目，并按指定字段与方向排序。
+     *
+     * <p>排序在服务层完成：条目列表是「索引 + 磁盘校准 + 名称回填」后的结果，
+     * 创建/更新时间来自索引行，文件名是原始文件名，名称是回填后的展示名。
+     *
+     * @param kind      类型过滤；null 表示全部
+     * @param sort      排序字段：文件名 / 名称 / 创建时间 / 更新时间；null 按创建时间
+     * @param ascending true 正序 / false 倒序；时间缺失的记录固定排最后
+     * @return 排序后的条目摘要；目录缺失的条目标记 corrupt
+     * 副作用：只读索引，必要时按目录重建
+     */
+    @Override
+    public List<RecycleItemSummary> list(RecycleKindEnum kind, RecycleSortEnum sort, boolean ascending) {
         List<RecycleItemSummary> indexed = new ArrayList<>(recycleItemRepository.findAll());
         // 索引为空但磁盘有条目（手工删库/迁移）：按目录重建，保证回收站仍可用
         if (indexed.isEmpty()) {
@@ -124,9 +142,76 @@ public class RecycleBinService implements IRecycleBinService {
             }
             result.add(summary);
         }
-        result.sort(Comparator.comparing(RecycleItemSummary::getDeletedAt,
-                Comparator.nullsLast(Comparator.reverseOrder())));
+        sortItems(result, sort, ascending);
         return result;
+    }
+
+    /**
+     * 按请求的列表顺序排序。
+     *
+     * @param items     待排序列表（原地排序）
+     * @param sort      排序字段；null 按创建时间
+     * @param ascending true 正序 / false 倒序
+     */
+    private void sortItems(List<RecycleItemSummary> items, RecycleSortEnum sort, boolean ascending) {
+        RecycleSortEnum field = sort == null ? RecycleSortEnum.CREATED_AT : sort;
+        int dir = ascending ? 1 : -1;
+        Comparator<RecycleItemSummary> byName = (a, b) ->
+                dir * compareNullable(a.getOriginalName(), b.getOriginalName());
+        if (field == RecycleSortEnum.FILE_NAME) {
+            items.sort(byName);
+            return;
+        }
+        if (field == RecycleSortEnum.TITLE) {
+            items.sort((a, b) -> {
+                int cmp = dir * compareNullable(displayName(a), displayName(b));
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        if (field == RecycleSortEnum.UPDATED_AT) {
+            items.sort((a, b) -> compareTime(a.getUpdatedAt(), b.getUpdatedAt(), dir, byName, a, b));
+            return;
+        }
+        items.sort((a, b) -> compareTime(a.getCreatedAt(), b.getCreatedAt(), dir, byName, a, b));
+    }
+
+    /** 展示名：名称优先，缺失时退回原始文件名 */
+    private String displayName(RecycleItemSummary summary) {
+        return summary.getTitle() == null || summary.getTitle().isBlank()
+                ? summary.getOriginalName()
+                : summary.getTitle();
+    }
+
+    /** 两个 ISO-8601 时间比较：缺失的固定排最后 */
+    private int compareTime(String a, String b, int dir,
+                            Comparator<RecycleItemSummary> fallback,
+                            RecycleItemSummary left, RecycleItemSummary right) {
+        if (a == null && b == null) {
+            return fallback.compare(left, right);
+        }
+        if (a == null) {
+            return 1;
+        }
+        if (b == null) {
+            return -1;
+        }
+        int cmp = dir * a.compareTo(b);
+        return cmp != 0 ? cmp : fallback.compare(left, right);
+    }
+
+    /** 两个可空字符串比较：null 视为最小，忽略大小写 */
+    private static int compareNullable(String a, String b) {
+        if (a == null && b == null) {
+            return 0;
+        }
+        if (a == null) {
+            return -1;
+        }
+        if (b == null) {
+            return 1;
+        }
+        return a.compareToIgnoreCase(b);
     }
 
     @Override
@@ -188,6 +273,9 @@ public class RecycleBinService implements IRecycleBinService {
                         .fileCount(manifest.getFileCount())
                         .payloadDir(dir.toAbsolutePath().toString())
                         .deletedAt(manifest.getDeletedAt())
+                        // 按目录重建时没有原始索引行：用移入回收站时间充当创建/更新时间
+                        .createdAt(manifest.getDeletedAt())
+                        .updatedAt(manifest.getDeletedAt())
                         .build());
             }
         } catch (IOException e) {
@@ -924,6 +1012,9 @@ public class RecycleBinService implements IRecycleBinService {
                     .fileCount(manifest.getFileCount())
                     .payloadDir(entryDir.toAbsolutePath().toString())
                     .deletedAt(manifest.getDeletedAt())
+                    // 索引行新建时没有原始创建时间：用移入回收站时间代替，保证时间排序可用
+                    .createdAt(manifest.getDeletedAt())
+                    .updatedAt(manifest.getDeletedAt())
                     .build());
         } catch (Exception e) {
             // 索引只是加速层，写失败不影响条目本体；下次列表可按目录重建

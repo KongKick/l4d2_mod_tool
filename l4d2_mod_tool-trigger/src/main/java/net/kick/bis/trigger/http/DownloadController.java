@@ -10,12 +10,15 @@ package net.kick.bis.trigger.http;
 import net.kick.bis.api.dto.DownloadDeleteRequestDTO;
 import net.kick.bis.api.dto.DownloadDeleteResultDTO;
 import net.kick.bis.api.dto.DownloadTaskDTO;
+import net.kick.bis.api.dto.DownloadTaskDetailDTO;
 import net.kick.bis.api.dto.DownloadTaskIdRequestDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.download.model.valobj.DownloadDeleteResult;
 import net.kick.bis.domain.download.service.DownloadEventHub;
 import net.kick.bis.domain.download.service.IDownloadService;
+import net.kick.bis.domain.download.service.IDownloadTaskDetailService;
 import net.kick.bis.trigger.http.converter.DownloadDtoConverter;
+import net.kick.bis.types.enums.DownloadSortEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -24,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -53,15 +57,42 @@ public class DownloadController {
     @Autowired
     private DownloadDtoConverter dtoConverter;
 
+    @Autowired
+    private IDownloadTaskDetailService downloadTaskDetailService;
+
     /**
-     * 查询全部下载任务（按创建时间升序）。
+     * 查询全部下载任务；默认按创建时间倒序。
      *
+     * @param sort 排序字段：filename / title / createdAt / updatedAt；缺省按创建时间
+     * @param asc  是否正序；缺省为倒序（最新任务在前）
      * @return 任务快照；读取失败由全局异常处理器转换
      * 副作用：读内存任务表与 download_task 表，不触发网络
      */
     @GetMapping
-    public Response<List<DownloadTaskDTO>> tasks() {
-        return Response.success(dtoConverter.toTaskDTOList(downloadService.snapshot()));
+    public Response<List<DownloadTaskDTO>> tasks(
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "asc", required = false) Boolean asc) {
+        return Response.success(dtoConverter.toTaskDTOList(
+                downloadService.snapshot(DownloadSortEnum.fromValue(sort), asc != null && asc)));
+    }
+
+    /**
+     * 下载任务详情：任务快照 + 本地文件信息 + Mod 元数据 + 工坊信息。
+     *
+     * <p>元数据优先复用 mod_meta 缓存，缺失时现场解析 VPK；工坊来源会额外查询一次工坊详情
+     * 补预览图与标签，该查询失败只降级，不影响本地信息返回。
+     *
+     * @param id 任务 ID
+     * @return 详情；ID 为空返回 0002，任务不存在由全局处理器转 0002
+     * 异常：IllegalArgumentException 转 0002
+     * 副作用：只读 download_task / mod_meta 表与磁盘 VPK；工坊来源时发起 HTTP 请求
+     */
+    @GetMapping("/detail")
+    public Response<DownloadTaskDetailDTO> detail(@RequestParam("id") String id) {
+        if (StringUtils.isBlank(id)) {
+            return Response.error("0002", "任务 ID 不能为空");
+        }
+        return Response.success(dtoConverter.toDetailDTO(downloadTaskDetailService.detail(id)));
     }
 
     /**

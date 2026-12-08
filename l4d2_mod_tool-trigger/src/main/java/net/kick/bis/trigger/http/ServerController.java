@@ -10,6 +10,8 @@ package net.kick.bis.trigger.http;
 import net.kick.bis.api.dto.JoinServerRequestDTO;
 import net.kick.bis.api.dto.RecentServerDTO;
 import net.kick.bis.api.dto.SavedServerDTO;
+import net.kick.bis.api.dto.ServerConfigExportRequestDTO;
+import net.kick.bis.api.dto.ServerConfigIdsRequestDTO;
 import net.kick.bis.api.dto.ServerConfigPathRequestDTO;
 import net.kick.bis.api.dto.ServerConfigTextRequestDTO;
 import net.kick.bis.api.dto.ServerImportResultDTO;
@@ -21,6 +23,7 @@ import net.kick.bis.domain.server.model.valobj.SavedServer;
 import net.kick.bis.domain.server.model.valobj.ServerStatus;
 import net.kick.bis.domain.server.service.IServerRegistryService;
 import net.kick.bis.trigger.http.converter.ServerDtoConverter;
+import net.kick.bis.types.enums.ServerSortEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,15 +53,20 @@ public class ServerController {
     private ServerDtoConverter dtoConverter;
 
     /**
-     * 读取全部收藏与最近连接（收藏按 weight 降序）。
+     * 读取全部收藏与最近连接；收藏默认按创建时间倒序。
      *
+     * @param sort 排序字段：name / createdAt / updatedAt；缺省按创建时间
+     * @param asc  是否正序；缺省为倒序（新建的排前面）
      * @return 服务器存储快照；读取失败返回 UN_ERROR
      * 异常：由全局异常处理器统一转换
      * 副作用：只读 server / recent_server 表
      */
     @GetMapping
-    public Response<ServerStorageDTO> storage() {
-        return Response.success(dtoConverter.toStorageDTO(serverRegistryService.get()));
+    public Response<ServerStorageDTO> storage(
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "asc", required = false) Boolean asc) {
+        return Response.success(dtoConverter.toStorageDTO(
+                serverRegistryService.get(ServerSortEnum.fromValue(sort), asc != null && asc)));
     }
 
     /**
@@ -125,7 +133,7 @@ public class ServerController {
     }
 
     /**
-     * 导出当前收藏为 JSON 文本（供前端「复制配置」写入剪贴板）。
+     * 导出收藏为 JSON 文本（供前端「复制配置」写入剪贴板）。
      *
      * @return JSON 文本；生成失败返回 UN_ERROR
      * 副作用：只读 server 表
@@ -136,19 +144,33 @@ public class ServerController {
     }
 
     /**
+     * 导出指定收藏为 JSON 文本（右键「复制选中配置」）。
+     *
+     * @param requestDTO 含 ids；为空表示导出全部收藏
+     * @return JSON 文本；生成失败返回 UN_ERROR
+     * 副作用：只读 server 表
+     */
+    @PostMapping("/config/export-text")
+    public Response<String> exportText(@RequestBody ServerConfigIdsRequestDTO requestDTO) {
+        return Response.success(serverRegistryService.exportConfig(
+                requestDTO == null ? null : requestDTO.getIds()));
+    }
+
+    /**
      * 把收藏导出为本地 JSON 文件。
      *
-     * @param requestDTO 含 path（必须是 .json）
+     * @param requestDTO 含 path（必须是 .json）与 ids（为空表示导出全部）
      * @return 写入的文件绝对路径；路径为空返回 0002
      * 异常：IllegalArgumentException 转 0002，其余由全局处理器转换
      * 副作用：覆盖写入目标文件（UTF-8）
      */
     @PostMapping("/config/export")
-    public Response<String> exportFile(@RequestBody ServerConfigPathRequestDTO requestDTO) {
+    public Response<String> exportFile(@RequestBody ServerConfigExportRequestDTO requestDTO) {
         if (requestDTO == null || requestDTO.getPath() == null || requestDTO.getPath().isBlank()) {
             return Response.error("0002", "文件路径不能为空");
         }
-        return Response.success(serverRegistryService.exportConfigFile(requestDTO.getPath()));
+        return Response.success(serverRegistryService.exportConfigFile(
+                requestDTO.getPath(), requestDTO.getIds()));
     }
 
     /**

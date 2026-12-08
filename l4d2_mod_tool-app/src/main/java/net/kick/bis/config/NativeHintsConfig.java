@@ -15,6 +15,7 @@ import net.kick.bis.domain.conflict.model.valobj.ConflictVpk;
 import net.kick.bis.domain.dataDir.model.valobj.DataDirStatus;
 import net.kick.bis.domain.download.model.valobj.DownloadDeleteResult;
 import net.kick.bis.domain.download.model.valobj.DownloadTask;
+import net.kick.bis.domain.download.model.valobj.DownloadTaskDetail;
 import net.kick.bis.domain.maintenance.model.valobj.MaintenanceCleanResult;
 import net.kick.bis.domain.maintenance.model.valobj.MaintenanceScanResult;
 import net.kick.bis.domain.minidump.model.valobj.MinidumpResult;
@@ -106,6 +107,7 @@ import org.springframework.context.annotation.Configuration;
         ConflictVpk.class,
         // 下载
         DownloadDeleteResult.class,
+        DownloadTaskDetail.class,
         // 数据清理
         MaintenanceScanResult.class,
         MaintenanceCleanResult.class,

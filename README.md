@@ -41,7 +41,7 @@ l4d2_mod_tool-app             启动层：Application、配置类、打包入口
 
 依赖方向 `app → trigger → domain → types`，`app → infrastructure → domain`。上层可依赖下层，下层不得反向依赖。
 
-领域层按业务域切分：`mod`、`vpk`、`workshop`、`download`、`snapshot`、`conflict`、`server`、`recycle`、`spray`、`maintenance`、`minidump`、`modelStats`、`problemScan`、`tagIndexStore`、`cfgStore`、`dataDir`。
+领域层按业务域切分：`mod`（含模型面数统计）、`vpk`、`workshop`、`download`、`snapshot`、`conflict`、`server`、`recycle`、`spray`、`maintenance`、`minidump`、`problemScan`、`update`、`agent`、`tagIndexStore`、`cfgStore`、`dataDir`。
 
 ## 技术栈
 
@@ -69,7 +69,7 @@ cd l4d2_mod_tool-app
 mvn spring-boot:run
 ```
 
-健康检查：`GET http://127.0.0.1:8091/api/v1/tool/config`
+健康检查：`GET http://127.0.0.1:8091/api/v1/toolConfig`
 
 ### 打包成可执行 jar
 
@@ -94,7 +94,7 @@ mvn -Pnative -pl l4d2_mod_tool-app native:compile -DskipTests
 - DTO 命名 `XxxRequestDTO` / `XxxResponseDTO`
 - 全部接口开启 CORS，供本地前端直接访问
 
-主要资源：`/mod`、`/vpk`、`/workshop`、`/download`、`/snapshot`、`/conflict`、`/server`、`/recycle`、`/spray`、`/minidump`、`/model-stats`、`/problem-scan`、`/tool`、`/data-dir`。
+主要资源：`/mods`、`/mods/load-order`、`/snapshots`、`/workshop`、`/downloads`、`/conflicts`、`/servers`、`/recycle`、`/maintenance`、`/dataDir`、`/toolConfig`、`/update`，工具箱接口在 `/tools` 下（`vpk` / `spray` / `minidump` / `model-stats` / `problem-scan`）。
 
 ## 开发约定
 

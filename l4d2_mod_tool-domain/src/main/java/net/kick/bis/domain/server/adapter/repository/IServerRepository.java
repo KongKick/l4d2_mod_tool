@@ -2,6 +2,7 @@ package net.kick.bis.domain.server.adapter.repository;
 
 import net.kick.bis.domain.server.model.valobj.RecentServer;
 import net.kick.bis.domain.server.model.valobj.SavedServer;
+import net.kick.bis.types.enums.ServerSortEnum;
 
 import java.util.List;
 
@@ -19,6 +20,16 @@ public interface IServerRepository {
      * 副作用：只读 server 表
      */
     List<SavedServer> findServers();
+
+    /**
+     * 按指定字段与方向查询收藏服务器。
+     *
+     * @param sort      排序字段：名称 / 创建时间 / 更新时间；null 按 weight 降序
+     * @param ascending true 正序 / false 倒序
+     * @return 排序后的列表，无数据时返回空列表
+     * 副作用：只读 server 表
+     */
+    List<SavedServer> findServers(ServerSortEnum sort, boolean ascending);
 
     /**
      * 按 ID 查询单条收藏。

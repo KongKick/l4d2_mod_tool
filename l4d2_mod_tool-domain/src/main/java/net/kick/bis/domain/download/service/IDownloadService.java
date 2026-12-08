@@ -9,6 +9,7 @@ package net.kick.bis.domain.download.service;
 import net.kick.bis.domain.download.model.valobj.DownloadDeleteResult;
 import net.kick.bis.domain.download.model.valobj.DownloadRequest;
 import net.kick.bis.domain.download.model.valobj.DownloadTask;
+import net.kick.bis.types.enums.DownloadSortEnum;
 import net.kick.bis.domain.download.model.valobj.FileLocateCandidate;
 
 import java.util.List;
@@ -37,6 +38,25 @@ public interface IDownloadService {
      * 副作用：读 download_task 表；读取活跃任务时持任务锁
      */
     List<DownloadTask> snapshot();
+
+    /**
+     * 返回全部任务（库中历史 + 本次进程内活跃），按指定字段与方向排序。
+     *
+     * @param sort      排序字段：文件名 / Mod 名 / 创建时间 / 更新时间；null 按创建时间
+     * @param ascending true 正序 / false 倒序；时间缺失的记录固定排最后
+     * @return 任务快照列表
+     * 副作用：读 download_task 表；读取活跃任务时持任务锁
+     */
+    List<DownloadTask> snapshot(DownloadSortEnum sort, boolean ascending);
+
+    /**
+     * 按 ID 查询单个任务（优先内存中的活跃任务，其次库中历史记录）。
+     *
+     * @param taskId 任务 ID
+     * @return 任务快照；任务不存在或 ID 为空时返回 null
+     * 副作用：读 download_task 表；读取活跃任务时持任务锁
+     */
+    DownloadTask find(String taskId);
 
     /**
      * 取消任务：排队中直接置为已取消；下载中只置标记，由下载循环在下一个缓冲区周期中止。

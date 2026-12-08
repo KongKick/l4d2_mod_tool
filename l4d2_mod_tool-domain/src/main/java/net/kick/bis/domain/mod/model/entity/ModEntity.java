@@ -162,8 +162,7 @@ public final class ModEntity {
      * @param filePath 新的绝对路径
      * @param location 新的位置
      */
-    public void relocate(String filePath, ModLocationEnum location) {
-        if (location == null) {
+    public void relocate(String filePath, ModLocationEnum location) {        if (location == null) {
             throw new IllegalArgumentException("Mod 位置不能为空：" + fileName);
         }
         this.filePath = filePath;

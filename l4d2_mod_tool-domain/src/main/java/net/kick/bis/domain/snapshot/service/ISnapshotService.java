@@ -3,6 +3,7 @@ package net.kick.bis.domain.snapshot.service;
 import net.kick.bis.domain.snapshot.model.valobj.SnapshotRestorePlan;
 import net.kick.bis.domain.snapshot.model.valobj.SnapshotRestoreResult;
 import net.kick.bis.domain.snapshot.model.valobj.SnapshotSummary;
+import net.kick.bis.types.enums.SnapshotSortEnum;
 import net.kick.bis.types.enums.SnapshotTypeEnum;
 
 import java.nio.file.Path;
@@ -22,13 +23,24 @@ public interface ISnapshotService {
     Path snapshotRoot();
 
     /**
-     * 列出全部快照（按 createdAt 倒序，null 最后）。
+     * 列出全部快照（兼容旧调用：按创建时间倒序）。
      *
      * @return 快照摘要；清单损坏的目录以 corrupt=true 返回而非整体失败
      * @throws IllegalStateException 读取快照根目录失败
      * 副作用：只读目录，并递归统计每个快照目录的体积
      */
     List<SnapshotSummary> list();
+
+    /**
+     * 列出全部快照，并按指定字段与方向排序。
+     *
+     * @param sort      排序字段：名称 / 创建时间 / 更新时间；null 按创建时间
+     * @param ascending true 正序 / false 倒序；时间缺失的条目固定排最后
+     * @return 快照摘要；清单损坏的目录以 corrupt=true 返回而非整体失败
+     * @throws IllegalStateException 读取快照根目录失败
+     * 副作用：只读目录，并递归统计每个快照目录的体积
+     */
+    List<SnapshotSummary> list(SnapshotSortEnum sort, boolean ascending);
 
     /**
      * 创建快照：在临时目录生成清单与 payload 后原子移动到正式目录，失败时清理临时目录。

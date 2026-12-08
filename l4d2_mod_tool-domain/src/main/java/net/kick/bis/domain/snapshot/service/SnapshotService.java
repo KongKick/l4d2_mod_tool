@@ -22,6 +22,7 @@ import net.kick.bis.types.common.DataDirs;
 import net.kick.bis.types.common.FileTypeConstants;
 import net.kick.bis.types.enums.ModLocationEnum;
 import net.kick.bis.types.enums.SnapshotRestoreActionKindEnum;
+import net.kick.bis.types.enums.SnapshotSortEnum;
 import net.kick.bis.types.enums.SnapshotTypeEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -114,37 +115,162 @@ public class SnapshotService implements ISnapshotService {
     }
 
     /**
-     * 列出全部快照（按 createdAt 倒序，null 最后）。
+     * 列出全部快照（兼容旧调用：按创建时间倒序）。
+     *
+     * @return 快照摘要；清单损坏的目录以 corrupt=true 返回而非整体失败
+     */
+    @Override
+    public List<SnapshotSummary> list() {
+        return list(SnapshotSortEnum.CREATED_AT, false);
+    }
+
+    /**
+     * 列出全部快照，并按指定字段排序。
      *
      * <p>优先读 snapshot 索引表；索引为空或与磁盘目录不一致时回退扫描目录并回写索引，
      * 保证手工删除/拷贝快照目录后列表仍然正确。
      *
+     * @param sort      排序字段：名称 / 创建时间 / 更新时间；null 按创建时间
+     * @param ascending true 正序 / false 倒序；时间缺失的条目固定排最后
      * @return 快照摘要；清单损坏的目录以 corrupt=true 返回而非整体失败
      * @throws IllegalStateException 读取快照根目录失败
      * 副作用：只读目录；索引缺失或失效时写入 snapshot 表
      */
     @Override
-    public List<SnapshotSummary> list() {
+    public List<SnapshotSummary> list(SnapshotSortEnum sort, boolean ascending) {
         Path root = snapshotRoot();
         if (!Files.isDirectory(root)) {
             return new ArrayList<>();
         }
         List<String> diskIds = listSnapshotIds(root);
         List<SnapshotSummary> indexed = readIndexSafely();
+        List<SnapshotSummary> result = null;
         if (!indexed.isEmpty() && indexed.size() == diskIds.size()) {
-            List<SnapshotSummary> result = new ArrayList<>();
+            List<SnapshotSummary> candidates = new ArrayList<>();
             for (SnapshotSummary summary : indexed) {
                 if (diskIds.contains(summary.getId()) && Files.isDirectory(root.resolve(summary.getId()))) {
-                    result.add(summary);
+                    candidates.add(summary);
                 }
             }
-            if (result.size() == indexed.size()) {
-                result.sort(Comparator.comparing(SnapshotSummary::getCreatedAt,
-                        Comparator.nullsLast(Comparator.reverseOrder())));
-                return result;
+            if (candidates.size() == indexed.size()) {
+                result = candidates;
             }
         }
-        return rebuildIndex(root, diskIds);
+        if (result == null) {
+            result = rebuildIndex(root, diskIds);
+        }
+        fillUpdatedAt(result);
+        sortSnapshots(result, sort, ascending);
+        return result;
+    }
+
+    /**
+     * 按请求的列表顺序排序。
+     *
+     * <p>时间字段缺失的条目固定排在最后；反向只作用于排序主键，名称作为稳定的兜底条件。
+     *
+     * @param summaries 待排序列表（原地排序）
+     * @param sort      排序字段；null 时按创建时间
+     * @param ascending true 正序 / false 倒序
+     */
+    private void sortSnapshots(List<SnapshotSummary> summaries, SnapshotSortEnum sort, boolean ascending) {
+        SnapshotSortEnum field = sort == null ? SnapshotSortEnum.CREATED_AT : sort;
+        int dir = ascending ? 1 : -1;
+        Comparator<SnapshotSummary> byName = (a, b) ->
+                dir * compareNullable(a.getName(), b.getName());
+        if (field == SnapshotSortEnum.NAME) {
+            summaries.sort(byName);
+            return;
+        }
+        if (field == SnapshotSortEnum.UPDATED_AT) {
+            summaries.sort((a, b) -> {
+                Long at = a.getUpdatedAt();
+                Long bt = b.getUpdatedAt();
+                if (at == null && bt == null) {
+                    return byName.compare(a, b);
+                }
+                if (at == null) {
+                    return 1;
+                }
+                if (bt == null) {
+                    return -1;
+                }
+                int cmp = dir * Long.compare(at, bt);
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        summaries.sort((a, b) -> {
+            String at = a.getCreatedAt();
+            String bt = b.getCreatedAt();
+            if (at == null && bt == null) {
+                return byName.compare(a, b);
+            }
+            if (at == null) {
+                return 1;
+            }
+            if (bt == null) {
+                return -1;
+            }
+            int cmp = dir * at.compareTo(bt);
+            return cmp != 0 ? cmp : byName.compare(a, b);
+        });
+    }
+
+    /** 两个可空字符串比较：null 视为最小，避免排序时抛 NPE */
+    private int compareNullable(String a, String b) {
+        if (a == null && b == null) {
+            return 0;
+        }
+        if (a == null) {
+            return -1;
+        }
+        if (b == null) {
+            return 1;
+        }
+        return a.compareToIgnoreCase(b);
+    }
+
+    /**
+     * 填充展示用的最后更新时间。
+     *
+     * <p>该字段不写入 snapshot 索引表：目录被外部改动时下次列表即可反映最新时间。
+     * 读取失败的条目保持 null，前端排序时会把它们放在最后。
+     *
+     * @param summaries 快照摘要列表
+     * 副作用：只读文件系统元数据
+     */
+    private void fillUpdatedAt(List<SnapshotSummary> summaries) {
+        for (SnapshotSummary summary : summaries) {
+            summary.setUpdatedAt(lastModifiedMillis(summary.getDirectory()));
+        }
+    }
+
+    /**
+     * 读取快照目录的最后修改时间。
+     *
+     * <p>目录 mtime 只反映增删条目，重命名会改写 manifest.json，
+     * 因此取目录与 manifest 中较新的一个作为「更新时间」。
+     *
+     * @param directory 快照目录绝对路径
+     * @return epoch 毫秒；路径为空或读取失败返回 null
+     */
+    private Long lastModifiedMillis(String directory) {
+        if (directory == null || directory.isBlank()) {
+            return null;
+        }
+        Path dir = Paths.get(directory);
+        try {
+            long updated = Files.getLastModifiedTime(dir).toMillis();
+            Path manifest = dir.resolve("manifest" + FileTypeConstants.json());
+            if (Files.isRegularFile(manifest)) {
+                updated = Math.max(updated, Files.getLastModifiedTime(manifest).toMillis());
+            }
+            return updated;
+        } catch (IOException e) {
+            log.debug("读取快照更新时间失败: {}", directory, e);
+            return null;
+        }
     }
 
     /** 扫描目录重建索引：读取每个 manifest 并回写 snapshot 表 */
@@ -173,8 +299,6 @@ public class SnapshotService implements ISnapshotService {
                         .corrupt(true).error(e.getMessage()).build());
             }
         }
-        result.sort(Comparator.comparing(SnapshotSummary::getCreatedAt,
-                Comparator.nullsLast(Comparator.reverseOrder())));
         cleanupIndexSafely(diskIds);
         return result;
     }

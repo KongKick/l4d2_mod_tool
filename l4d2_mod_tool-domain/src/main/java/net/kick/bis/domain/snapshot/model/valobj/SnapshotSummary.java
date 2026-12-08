@@ -23,6 +23,8 @@ public class SnapshotSummary {
     private SnapshotTypeEnum type;
     /** 创建时间（ISO-8601 字符串，来自 manifest） */
     private String createdAt;
+    /** 最后更新时间（epoch 毫秒）：取目录与 manifest 的较新修改时间，仅列表查询时填充，不写入索引 */
+    private Long updatedAt;
     /** 创建快照时使用的 addons 根目录绝对路径 */
     private String sourceRoot;
     /** 快照记录的条目数（.vpk 个数），单位：个 */

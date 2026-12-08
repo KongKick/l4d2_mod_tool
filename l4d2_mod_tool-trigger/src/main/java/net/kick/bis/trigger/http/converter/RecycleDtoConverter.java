@@ -49,6 +49,8 @@ public class RecycleDtoConverter {
                     .fileCount(summary.getFileCount())
                     .payloadDir(summary.getPayloadDir())
                     .deletedAt(summary.getDeletedAt())
+                    .createdAt(summary.getCreatedAt())
+                    .updatedAt(summary.getUpdatedAt())
                     .corrupt(summary.isCorrupt())
                     .error(summary.getError())
                     .build());

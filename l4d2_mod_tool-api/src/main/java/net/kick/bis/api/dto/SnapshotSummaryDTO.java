@@ -32,6 +32,8 @@ public class SnapshotSummaryDTO implements Serializable {
     private String type;
     /** 创建时间（ISO-8601 字符串，来自 manifest） */
     private String createdAt;
+    /** 最后更新时间（epoch 毫秒）：按快照目录与 manifest 的修改时间计算 */
+    private Long updatedAt;
     /** 创建快照时使用的 addons 根目录绝对路径 */
     private String sourceRoot;
     /** 快照记录的条目数（.vpk 个数），单位：个 */

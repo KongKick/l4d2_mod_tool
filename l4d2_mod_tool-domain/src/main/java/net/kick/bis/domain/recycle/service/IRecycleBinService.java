@@ -6,6 +6,7 @@ import net.kick.bis.domain.recycle.model.valobj.RecycleRestorePlan;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestoreResult;
 import net.kick.bis.types.enums.RecycleConflictStrategyEnum;
 import net.kick.bis.types.enums.RecycleKindEnum;
+import net.kick.bis.types.enums.RecycleSortEnum;
 
 import java.io.IOException;
 import java.util.List;
@@ -33,6 +34,17 @@ public interface IRecycleBinService {
      * 副作用：只读索引，必要时按目录重建
      */
     List<RecycleItemSummary> list(RecycleKindEnum kind);
+
+    /**
+     * 列出回收站条目，并按指定字段与方向排序。
+     *
+     * @param kind      类型过滤；null 表示全部
+     * @param sort      排序字段：文件名 / 名称 / 创建时间 / 更新时间；null 按创建时间
+     * @param ascending true 正序 / false 倒序；时间缺失的记录固定排最后
+     * @return 排序后的条目摘要；目录缺失的条目标记 corrupt
+     * 副作用：只读索引，必要时按目录重建
+     */
+    List<RecycleItemSummary> list(RecycleKindEnum kind, RecycleSortEnum sort, boolean ascending);
 
     /**
      * 读取单个条目详情：基础信息来自索引，专属数据来自条目目录下的 manifest.json。

@@ -52,4 +52,8 @@ public class DownloadTaskDTO implements Serializable {
     private String error;
     /** 任务创建时间（展示用字符串），由服务端生成 */
     private String createdAt;
+    /** 任务创建时间，epoch 毫秒，供排序展示 */
+    private Long createdAtMillis;
+    /** 任务最后更新时间，epoch 毫秒；未知时为 null */
+    private Long updatedAtMillis;
 }

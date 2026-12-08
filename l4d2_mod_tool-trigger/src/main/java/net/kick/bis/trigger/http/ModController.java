@@ -34,6 +34,7 @@ import net.kick.bis.domain.tagIndexStore.service.ITagIndexStore;
 import net.kick.bis.trigger.http.converter.ModDtoConverter;
 import net.kick.bis.trigger.http.support.AddonDirResolver;
 import net.kick.bis.types.enums.BatchActionEnum;
+import net.kick.bis.types.enums.ModSortEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -97,14 +98,21 @@ public class ModController {
     /**
      * 扫描当前配置的 addons 目录，列出根目录/disabled/workshop 三处的 .vpk 并合并自定义标签。
      *
+     * @param sort 排序字段：filename / updated / loadOrder；缺省按加载顺序（与界面默认一致）
+     * @param asc  是否正序；缺省为正序
      * @return 成功时返回 Mod 列表；未配置 addons 目录返回 0006；扫描异常返回 UN_ERROR
      * 异常：由全局异常处理器统一转换为 Response
      * 副作用：只读磁盘（读取 VPK 元信息）与内存标签索引，不修改任何文件
      */
     @GetMapping
-    public Response<List<ModInfoResponseDTO>> list() {
+    public Response<List<ModInfoResponseDTO>> list(
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "asc", required = false) Boolean asc) {
         String addonDir = addonDirResolver.require().toString();
-        List<ModEntity> mods = modManageService.listMods(addonDir);
+        ModSortEnum sortField = sort == null || sort.isBlank()
+                ? ModSortEnum.LOAD_ORDER
+                : ModSortEnum.fromValue(sort);
+        List<ModEntity> mods = modManageService.listMods(addonDir, sortField, asc == null || asc);
         return Response.success(modDtoConverter.toModInfoDTOList(mods, tagIndexStore::get));
     }
 

@@ -20,6 +20,7 @@ import net.kick.bis.domain.mod.adapter.repository.IModMetaRepository;
 import net.kick.bis.domain.mod.model.entity.ModEntity;
 import net.kick.bis.domain.mod.model.valobj.BatchOpResult;
 import net.kick.bis.domain.mod.model.valobj.ModIdentity;
+import net.kick.bis.domain.mod.model.valobj.ModLoadOrder;
 import net.kick.bis.domain.mod.model.valobj.ModMeta;
 import net.kick.bis.domain.mod.model.valobj.ModMetaCache;
 import net.kick.bis.domain.mod.model.valobj.ModMoveResult;
@@ -30,6 +31,7 @@ import net.kick.bis.domain.vpk.service.support.VpkParser;
 import net.kick.bis.types.common.FileTypeConstants;
 import net.kick.bis.types.enums.BatchOpStatusEnum;
 import net.kick.bis.types.enums.ModLocationEnum;
+import net.kick.bis.types.enums.ModSortEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -113,6 +115,11 @@ public class ModManageService implements IModManageService {
      */
     @Override
     public List<ModEntity> listMods(String addonDir) {
+        return listMods(addonDir, ModSortEnum.FILE_NAME, true);
+    }
+
+    @Override
+    public List<ModEntity> listMods(String addonDir, ModSortEnum sort, boolean ascending) {
         Path root = Paths.get(addonDir);
         if (!Files.isDirectory(root)) {
             throw new IllegalArgumentException("addons 目录无效：" + addonDir);
@@ -130,9 +137,102 @@ public class ModManageService implements IModManageService {
         // 先按文件身份对齐历史记录，处理「外部改名」导致的标签丢失
         syncIdentities(raw);
         List<ModEntity> result = fillMetaFromCache(raw);
-        result.sort(Comparator.comparing(ModEntity::getFileName, String.CASE_INSENSITIVE_ORDER));
         cleanupStaleMeta(result);
+        sortMods(addonDir, result, sort, ascending);
         return result;
+    }
+
+    /**
+     * 按请求的列表顺序排序。
+     *
+     * <p>加载顺序需要读取 addonlist.txt；读取失败时退回按文件名排序，不影响列表接口。
+     * 反向只作用于排序主键，未列入 addonlist 的 Mod 始终排在最后。
+     *
+     * @param addonDir  addons 根目录
+     * @param mods      待排序列表（原地排序）
+     * @param sort      排序字段；null 时按文件名
+     * @param ascending true 正序 / false 倒序
+     * 副作用：加载顺序排序时只读 addonlist.txt
+     */
+    private void sortMods(String addonDir, List<ModEntity> mods, ModSortEnum sort, boolean ascending) {
+        ModSortEnum field = sort == null ? ModSortEnum.FILE_NAME : sort;
+        int dir = ascending ? 1 : -1;
+        Comparator<ModEntity> byName = (a, b) ->
+                dir * a.getFileName().compareToIgnoreCase(b.getFileName());
+        if (field == ModSortEnum.UPDATED) {
+            mods.sort((a, b) -> {
+                int cmp = dir * Long.compare(a.getLastModified(), b.getLastModified());
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        if (field == ModSortEnum.TITLE) {
+            mods.sort((a, b) -> {
+                int cmp = dir * compareNullable(a.getDisplayTitle(), b.getDisplayTitle());
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        if (field == ModSortEnum.LOAD_ORDER) {
+            Map<String, Integer> order = loadOrderIndexOf(addonDir);
+            mods.sort((a, b) -> {
+                Integer ai = order.get(a.getFileName().toLowerCase(Locale.ROOT));
+                Integer bi = order.get(b.getFileName().toLowerCase(Locale.ROOT));
+                if (ai == null && bi == null) {
+                    return byName.compare(a, b);
+                }
+                if (ai == null) {
+                    return 1;
+                }
+                if (bi == null) {
+                    return -1;
+                }
+                int cmp = dir * Integer.compare(ai, bi);
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        mods.sort(byName);
+    }
+
+    /** 两个可空字符串比较：null 视为最小，忽略大小写 */
+    private static int compareNullable(String a, String b) {
+        if (a == null && b == null) {
+            return 0;
+        }
+        if (a == null) {
+            return -1;
+        }
+        if (b == null) {
+            return 1;
+        }
+        return a.compareToIgnoreCase(b);
+    }
+
+    /**
+     * 读取 addonlist.txt 的文件名顺序。
+     *
+     * @param addonDir addons 根目录
+     * @return 小写文件名 → 下标；文件不存在或读取失败时返回空表
+     * 副作用：只读 addonlist.txt
+     */
+    private Map<String, Integer> loadOrderIndexOf(String addonDir) {
+        Map<String, Integer> index = new HashMap<>();
+        try {
+            ModLoadOrder order = modLoadOrderService.read(addonDir);
+            if (order.getNames() == null) {
+                return index;
+            }
+            for (int i = 0; i < order.getNames().size(); i++) {
+                String name = order.getNames().get(i);
+                if (name != null && !name.isBlank()) {
+                    index.putIfAbsent(name.toLowerCase(Locale.ROOT), i);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("读取 addonlist 顺序失败，加载顺序排序回退为文件名", e);
+        }
+        return index;
     }
 
     /**

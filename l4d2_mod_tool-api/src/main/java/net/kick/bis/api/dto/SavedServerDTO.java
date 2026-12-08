@@ -35,4 +35,8 @@ public class SavedServerDTO implements Serializable {
     private String address;
     /** 排序权重，越大越靠前 */
     private Integer weight;
+    /** 创建时间（ISO-8601 字符串）；仅响应返回，请求忽略 */
+    private String createdAt;
+    /** 最后更新时间（ISO-8601 字符串）；仅响应返回，请求忽略 */
+    private String updatedAt;
 }

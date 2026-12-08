@@ -19,6 +19,7 @@ import net.kick.bis.domain.snapshot.service.ISnapshotService;
 import net.kick.bis.domain.snapshot.service.SnapshotEventHub;
 import net.kick.bis.trigger.http.converter.SnapshotDtoConverter;
 import net.kick.bis.trigger.http.support.AddonDirResolver;
+import net.kick.bis.types.enums.SnapshotSortEnum;
 import net.kick.bis.types.enums.SnapshotTypeEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -80,15 +82,20 @@ public class SnapshotController {
     }
 
     /**
-     * 列出全部快照（按创建时间倒序）；损坏的清单以 corrupt=true 返回。
+     * 列出全部快照，并按指定字段与方向排序；损坏的清单以 corrupt=true 返回。
      *
+     * @param sort 排序字段：name / createdAt / updatedAt；缺省或未知值按创建时间
+     * @param asc  是否正序；缺省为倒序（保持原有行为）
      * @return 快照摘要列表；读取目录失败返回 UN_ERROR
      * 异常：由全局异常处理器统一转换
      * 副作用：只读快照目录并递归统计目录体积
      */
     @GetMapping
-    public Response<List<SnapshotSummaryDTO>> list() {
-        return Response.success(dtoConverter.toSummaryDTOList(snapshotService.list()));
+    public Response<List<SnapshotSummaryDTO>> list(
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "asc", required = false) Boolean asc) {
+        return Response.success(dtoConverter.toSummaryDTOList(
+                snapshotService.list(SnapshotSortEnum.fromValue(sort), asc != null && asc)));
     }
 
     /**

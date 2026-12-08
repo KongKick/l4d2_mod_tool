@@ -19,6 +19,7 @@ import net.kick.bis.domain.recycle.service.IRecycleBinService;
 import net.kick.bis.trigger.http.converter.RecycleDtoConverter;
 import net.kick.bis.types.enums.RecycleConflictStrategyEnum;
 import net.kick.bis.types.enums.RecycleKindEnum;
+import net.kick.bis.types.enums.RecycleSortEnum;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -55,15 +56,20 @@ public class RecycleController {
     private IConfigStore configStore;
 
     /**
-     * 列出回收站条目（按删除时间倒序）。
+     * 列出回收站条目；默认按创建时间倒序。
      *
      * @param kind 类型过滤：mod / snapshot；缺省返回全部
+     * @param sort 排序字段：filename / title / createdAt / updatedAt；缺省按创建时间
+     * @param asc  是否正序；缺省为倒序（最新入站的在前）
      * @return 条目列表
      * 异常：未知 kind 忽略过滤
      * 副作用：只读索引与目录；保留天数大于 0 时顺带清理过期条目
      */
     @GetMapping
-    public Response<List<RecycleItemResponseDTO>> list(@RequestParam(value = "kind", required = false) String kind) {
+    public Response<List<RecycleItemResponseDTO>> list(
+            @RequestParam(value = "kind", required = false) String kind,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "asc", required = false) Boolean asc) {
         RecycleKindEnum filter = kind == null || kind.isBlank() ? null : RecycleKindEnum.fromValue(kind);
         // 打开回收站时顺带清理过期条目；保留天数 <= 0 时不做任何事
         try {
@@ -75,7 +81,8 @@ public class RecycleController {
         } catch (Exception e) {
             log.warn("回收站过期清理失败", e);
         }
-        return Response.success(dtoConverter.toItemDTOList(recycleBinService.list(filter)));
+        return Response.success(dtoConverter.toItemDTOList(
+                recycleBinService.list(filter, RecycleSortEnum.fromValue(sort), asc != null && asc)));
     }
 
     /**

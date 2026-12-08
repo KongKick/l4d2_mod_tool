@@ -80,6 +80,9 @@ public class DownloadRecord {
     /** 创建时间，epoch 毫秒，用于排序 */
     private Long createdAtMillis;
 
+    /** 最后更新时间，epoch 毫秒，用于排序；由库中 update_time 回填 */
+    private Long updatedAtMillis;
+
     /** 创建时间，展示用字符串 */
     private String createdAt;
 }

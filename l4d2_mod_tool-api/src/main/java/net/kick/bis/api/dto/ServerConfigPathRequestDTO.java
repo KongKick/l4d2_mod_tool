@@ -2,8 +2,8 @@ package net.kick.bis.api.dto;
 
 /*
  * 层次：API 契约层（l4d2_mod_tool-api）—— 请求 DTO。
- * 职责：承载「导入/导出服务器配置文件」的请求体，对应 POST /api/v1/servers/config/import-file 与 /config/export。
- * 使用方：trigger 层 ServerController#importFile / #export，路径交给 domain 的 ServerRegistryService 读写。
+ * 职责：承载「导入服务器配置文件」的请求体，对应 POST /api/v1/servers/config/import-file。
+ * 使用方：trigger 层 ServerController#importFile，路径交给 domain 的 ServerRegistryService 读取。
  */
 
 import lombok.AllArgsConstructor;

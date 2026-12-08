@@ -116,6 +116,9 @@ public class DownloadTaskRepositoryImpl implements IDownloadTaskRepository {
                 .speedBytesPerSec(po.getSpeedBytesPerSec())
                 .error(po.getError())
                 .createdAtMillis(po.getCreatedAtMillis())
+                .updatedAtMillis(po.getUpdateTime() == null
+                        ? po.getCreatedAtMillis()
+                        : po.getUpdateTime().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
                 .createdAt(po.getCreatedAt())
                 .build();
     }

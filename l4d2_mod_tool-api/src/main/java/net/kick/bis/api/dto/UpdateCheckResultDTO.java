@@ -27,7 +27,7 @@ public class UpdateCheckResultDTO implements Serializable {
     /** 状态：pending 待检查 / ok 已拿到最新版本 / error 检查失败 */
     private String state;
 
-    /** GitHub 最新 Release 的 tag（如 v0.1.2）；pending 或 error 时为 null */
+    /** GitHub 最新 Release 的 tag（如 v0.2.0）；pending 或 error 时为 null */
     private String latestVersion;
 
     /** Release 页面地址；pending 或 error 时为 null */

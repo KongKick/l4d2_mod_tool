@@ -27,6 +27,7 @@ import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.DataDirs;
 import net.kick.bis.types.common.FileTypeConstants;
 import net.kick.bis.types.enums.DownloadSourceEnum;
+import net.kick.bis.types.enums.DownloadSortEnum;
 import net.kick.bis.types.enums.DownloadTaskStatusEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -160,6 +161,22 @@ public class DownloadService implements IDownloadService {
 
     @Override
     public List<DownloadTask> snapshot() {
+        return snapshot(DownloadSortEnum.CREATED_AT, false);
+    }
+
+    /**
+     * 返回全部任务（库中历史 + 本次进程内活跃），按指定字段与方向排序。
+     *
+     * <p>排序在合并后的内存列表上完成：活跃任务带实时进度，历史任务来自库，
+     * 统一排序才能保证两者按同一规则交错展示。
+     *
+     * @param sort      排序字段：文件名 / Mod 名 / 创建时间 / 更新时间；null 按创建时间
+     * @param ascending true 正序 / false 倒序；时间缺失的记录固定排最后
+     * @return 任务快照列表
+     * 副作用：读 download_task 表；读取活跃任务时持任务锁
+     */
+    @Override
+    public List<DownloadTask> snapshot(DownloadSortEnum sort, boolean ascending) {
         Map<String, DownloadTask> merged = new LinkedHashMap<>();
         for (DownloadRecord record : downloadTaskRepository.findAll()) {
             merged.put(record.getId(), toTask(record));
@@ -168,9 +185,101 @@ public class DownloadService implements IDownloadService {
         for (TaskState task : tasks.values()) {
             merged.put(task.id, toTask(task));
         }
-        return merged.values().stream()
-                .sorted(Comparator.comparing(task -> task.getCreatedAt() == null ? "" : task.getCreatedAt()))
-                .toList();
+        List<DownloadTask> result = new ArrayList<>(merged.values());
+        sortTasks(result, sort, ascending);
+        return result;
+    }
+
+    /**
+     * 按 ID 查询单个任务：活跃任务优先，其次库中历史记录。
+     *
+     * @param taskId 任务 ID
+     * @return 任务快照；ID 为空或任务不存在时返回 null
+     * 副作用：读 download_task 表；读取活跃任务时持任务锁
+     */
+    @Override
+    public DownloadTask find(String taskId) {
+        if (StringUtils.isBlank(taskId)) {
+            return null;
+        }
+        TaskState active = tasks.get(taskId);
+        if (active != null) {
+            return toTask(active);
+        }
+        DownloadRecord record = downloadTaskRepository.findById(taskId);
+        return record == null ? null : toTask(record);
+    }
+
+    /**
+     * 按请求的列表顺序排序。
+     *
+     * @param list      待排序列表（原地排序）
+     * @param sort      排序字段；null 按创建时间
+     * @param ascending true 正序 / false 倒序
+     */
+    private void sortTasks(List<DownloadTask> list, DownloadSortEnum sort, boolean ascending) {
+        DownloadSortEnum field = sort == null ? DownloadSortEnum.CREATED_AT : sort;
+        int dir = ascending ? 1 : -1;
+        Comparator<DownloadTask> byName = (a, b) ->
+                dir * compareNullable(a.getFilename(), b.getFilename());
+        if (field == DownloadSortEnum.FILE_NAME) {
+            list.sort(byName);
+            return;
+        }
+        if (field == DownloadSortEnum.TITLE) {
+            list.sort((a, b) -> {
+                int cmp = dir * compareNullable(a.getTitle(), b.getTitle());
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        if (field == DownloadSortEnum.UPDATED_AT) {
+            list.sort((a, b) -> {
+                Long at = a.getUpdatedAtMillis();
+                Long bt = b.getUpdatedAtMillis();
+                if (at == null && bt == null) {
+                    return byName.compare(a, b);
+                }
+                if (at == null) {
+                    return 1;
+                }
+                if (bt == null) {
+                    return -1;
+                }
+                int cmp = dir * Long.compare(at, bt);
+                return cmp != 0 ? cmp : byName.compare(a, b);
+            });
+            return;
+        }
+        list.sort((a, b) -> {
+            Long at = a.getCreatedAtMillis();
+            Long bt = b.getCreatedAtMillis();
+            if (at == null && bt == null) {
+                return byName.compare(a, b);
+            }
+            if (at == null) {
+                return 1;
+            }
+            if (bt == null) {
+                return -1;
+            }
+            int cmp = dir * Long.compare(at, bt);
+            return cmp != 0 ? cmp : byName.compare(a, b);
+        });
+    }
+
+    /** 两个可空字符串比较：null 视为最小，忽略大小写 */
+    private static int compareNullable(String a, String b) {
+        if (a == null && b == null) {
+            return 0;
+        }
+        if (a == null) {
+            return -1;
+        }
+        if (b == null) {
+            return 1;
+        }
+        return a.compareToIgnoreCase(b);
     }
 
     @Override
@@ -705,6 +814,8 @@ public class DownloadService implements IDownloadService {
                     .speedBytesPerSec(task.speed)
                     .error(task.error)
                     .createdAt(task.createdAt)
+                    .createdAtMillis(task.createdAtMillis)
+                    .updatedAtMillis(task.createdAtMillis)
                     .build();
         }
     }
@@ -752,6 +863,8 @@ public class DownloadService implements IDownloadService {
                 .speedBytesPerSec(record.getSpeedBytesPerSec() == null ? 0L : record.getSpeedBytesPerSec())
                 .error(record.getError())
                 .createdAt(record.getCreatedAt())
+                .createdAtMillis(record.getCreatedAtMillis())
+                .updatedAtMillis(record.getUpdatedAtMillis())
                 .build();
     }
 

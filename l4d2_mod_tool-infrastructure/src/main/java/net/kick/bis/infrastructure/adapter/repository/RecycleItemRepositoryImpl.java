@@ -63,9 +63,30 @@ public class RecycleItemRepositoryImpl implements IRecycleItemRepository {
                 .fileCount(summary.getFileCount())
                 .payloadDir(summary.getPayloadDir())
                 .deletedAt(summary.getDeletedAt())
-                .createTime(now)
-                .updateTime(now)
+                .createTime(parseTime(summary.getCreatedAt(), now))
+                .updateTime(parseTime(summary.getUpdatedAt(), now))
                 .build());
+    }
+
+    /**
+     * 解析索引行的时间字段。
+     *
+     * <p>重建索引时用 manifest 的删除时间作为创建时间，保证时间排序与真实删除先后一致；
+     * 解析失败或为空时回落到当前时间。
+     *
+     * @param value ISO-8601 字符串，可为 null
+     * @param fallback 兜底时间
+     * @return 可用于写入的时间
+     */
+    private LocalDateTime parseTime(String value, LocalDateTime fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return LocalDateTime.parse(value);
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     @Override
@@ -92,6 +113,8 @@ public class RecycleItemRepositoryImpl implements IRecycleItemRepository {
                 .fileCount(po.getFileCount() == null ? 0 : po.getFileCount())
                 .payloadDir(po.getPayloadDir())
                 .deletedAt(po.getDeletedAt())
+                .createdAt(po.getCreateTime() == null ? null : po.getCreateTime().toString())
+                .updatedAt(po.getUpdateTime() == null ? null : po.getUpdateTime().toString())
                 .build();
     }
 }

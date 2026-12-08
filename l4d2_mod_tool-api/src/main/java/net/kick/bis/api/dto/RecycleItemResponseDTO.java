@@ -57,6 +57,12 @@ public class RecycleItemResponseDTO implements Serializable {
     /** 移入回收站时间（ISO-8601） */
     private String deletedAt;
 
+    /** 记录创建时间（ISO-8601），用于列表排序 */
+    private String createdAt;
+
+    /** 记录最后更新时间（ISO-8601），用于列表排序 */
+    private String updatedAt;
+
     /** 目录或清单是否损坏；true 时只能彻底删除 */
     private Boolean corrupt;
 

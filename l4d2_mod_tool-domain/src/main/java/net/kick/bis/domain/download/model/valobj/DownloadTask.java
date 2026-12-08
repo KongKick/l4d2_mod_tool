@@ -66,4 +66,10 @@ public class DownloadTask {
 
     /** 任务创建时间（展示用字符串），由服务端生成 */
     private String createdAt;
+
+    /** 任务创建时间，epoch 毫秒，用于排序 */
+    private Long createdAtMillis;
+
+    /** 任务最后更新时间，epoch 毫秒，用于排序；未知时为 null */
+    private Long updatedAtMillis;
 }

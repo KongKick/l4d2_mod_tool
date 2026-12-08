@@ -39,6 +39,10 @@ public class RecycleItemSummary {
     private String payloadDir;
     /** 移入回收站时间（ISO-8601） */
     private String deletedAt;
+    /** 记录创建时间（ISO-8601），用于列表排序 */
+    private String createdAt;
+    /** 记录最后更新时间（ISO-8601），用于列表排序 */
+    private String updatedAt;
     /** 条目目录或清单是否缺失/损坏；true 时只能彻底删除 */
     private boolean corrupt;
     /** 损坏原因，正常为 null */

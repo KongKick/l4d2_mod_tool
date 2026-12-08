@@ -5,6 +5,9 @@ import net.kick.bis.domain.server.model.valobj.SavedServer;
 import net.kick.bis.domain.server.model.valobj.ServerImportResult;
 import net.kick.bis.domain.server.model.valobj.ServerStatus;
 import net.kick.bis.domain.server.model.valobj.ServerStorage;
+import net.kick.bis.types.enums.ServerSortEnum;
+
+import java.util.List;
 
 /**
  * 服务器收藏与直连领域服务：收藏/最近连接的持久化读写、直连调起 Steam、A2S_INFO 状态查询。
@@ -18,6 +21,16 @@ public interface IServerRegistryService {
      * 副作用：只读 server / recent_server 表
      */
     ServerStorage get();
+
+    /**
+     * 读取收藏（按指定字段与方向排序）与最近连接列表。
+     *
+     * @param sort      排序字段：名称 / 创建时间 / 更新时间；null 按 weight 降序
+     * @param ascending true 正序 / false 倒序；时间缺失的记录固定排最后
+     * @return 存储快照（每次从库新建对象，调用方修改不影响库）
+     * 副作用：只读 server / recent_server 表
+     */
+    ServerStorage get(ServerSortEnum sort, boolean ascending);
 
     /**
      * 新增或更新收藏。
@@ -62,7 +75,16 @@ public interface IServerRegistryService {
     ServerStatus status(String address);
 
     /**
-     * 导出收藏配置为 JSON 文本，用于「复制配置」写入剪贴板或「导出文件」落盘。
+     * 导出收藏配置为 JSON 文本，用于「复制配置」写入剪贴板。
+     *
+     * @param ids 只导出这些收藏 id；null 或空表示导出全部收藏
+     * @return 含 version / exportedAt / servers 的 JSON 字符串；无匹配收藏时 servers 为空数组
+     * 副作用：只读 server 表
+     */
+    String exportConfig(List<String> ids);
+
+    /**
+     * 把全部收藏导出为 JSON 文本（等价于 {@link #exportConfig(List)} 传 null）。
      *
      * @return 含 version / exportedAt / servers 的 JSON 字符串；无收藏时 servers 为空数组
      * 副作用：只读 server 表
@@ -91,13 +113,14 @@ public interface IServerRegistryService {
     ServerImportResult importConfigFile(String path);
 
     /**
-     * 把当前收藏导出为 JSON 文件。
+     * 把收藏导出为 JSON 文件。
      *
      * @param path 目标文件绝对路径（目录需已存在）
+     * @param ids  只导出这些收藏 id；null 或空表示导出全部收藏
      * @return 写入的文件绝对路径
      * @throws IllegalArgumentException 路径为空或不是 .json 文件
      * @throws IllegalStateException    写入失败
      * 副作用：覆盖写入目标文件
      */
-    String exportConfigFile(String path);
+    String exportConfigFile(String path, List<String> ids);
 }

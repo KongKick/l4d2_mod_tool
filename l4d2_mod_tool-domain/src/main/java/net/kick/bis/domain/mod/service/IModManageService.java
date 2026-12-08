@@ -3,6 +3,7 @@ package net.kick.bis.domain.mod.service;
 import net.kick.bis.domain.mod.model.entity.ModEntity;
 import net.kick.bis.domain.mod.model.valobj.BatchOpResult;
 import net.kick.bis.domain.mod.model.valobj.ModMoveResult;
+import net.kick.bis.types.enums.ModSortEnum;
 
 import java.io.IOException;
 import java.util.List;
@@ -20,6 +21,19 @@ public interface IModManageService {
      * 副作用：缓存未命中时打开 VPK 解析（只读）；解析结果写入 mod_meta 表。
      */
     List<ModEntity> listMods(String addonDir);
+
+    /**
+     * 扫描并按指定顺序返回 Mod 列表。
+     *
+     * @param addonDir  addons 目录绝对路径
+     * @param sort      排序字段：文件名 / 更新时间 / 加载顺序；null 按文件名
+     * @param ascending true 正序 / false 倒序；加载顺序下未列入 addonlist 的条目固定排最后
+     * @return 排序后的 Mod 实体列表
+     * @throws IllegalArgumentException addons 目录不存在
+     * @throws java.io.UncheckedIOException 目录无法读取
+     * 副作用：缓存未命中时打开 VPK 解析（只读）；解析结果写入 mod_meta 表；加载顺序排序时读取 addonlist.txt
+     */
+    List<ModEntity> listMods(String addonDir, ModSortEnum sort, boolean ascending);
 
     /**
      * 切换启用状态：根目录 <-> disabled；workshop 文件必须先转移，不允许直接启停。

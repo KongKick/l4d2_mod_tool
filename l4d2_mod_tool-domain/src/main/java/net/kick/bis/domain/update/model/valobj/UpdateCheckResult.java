@@ -34,7 +34,7 @@ public class UpdateCheckResult implements Serializable {
     /** 检查状态：待检查 / 完成 / 失败 */
     private UpdateCheckStateEnum state;
 
-    /** GitHub 最新 Release 的 tag（如 v0.1.2）；待检查或失败时为 null */
+    /** GitHub 最新 Release 的 tag（如 v0.2.0）；待检查或失败时为 null */
     private String latestVersion;
 
     /** Release 页面地址；待检查或失败时为 null */

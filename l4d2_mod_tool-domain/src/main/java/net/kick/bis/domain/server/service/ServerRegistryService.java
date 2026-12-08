@@ -19,6 +19,7 @@ import net.kick.bis.domain.server.model.valobj.ServerImportResult;
 import net.kick.bis.domain.server.model.valobj.ServerStatus;
 import net.kick.bis.domain.server.model.valobj.ServerStorage;
 import net.kick.bis.domain.server.adapter.repository.IServerRepository;
+import net.kick.bis.types.enums.ServerSortEnum;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,9 +40,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -80,6 +83,22 @@ public class ServerRegistryService implements IServerRegistryService {
     public ServerStorage get() {
         return ServerStorage.builder()
                 .servers(serverRepository.findServers())
+                .recent(serverRepository.findRecent(MAX_RECENT))
+                .build();
+    }
+
+    /**
+     * 读取收藏（按指定字段与方向排序）与最近连接列表。
+     *
+     * @param sort      排序字段：名称 / 创建时间 / 更新时间；null 按 weight 降序
+     * @param ascending true 正序 / false 倒序
+     * @return 存储快照（每次从库新建对象，调用方修改不影响库）
+     * 副作用：只读 server / recent_server 表
+     */
+    @Override
+    public ServerStorage get(ServerSortEnum sort, boolean ascending) {
+        return ServerStorage.builder()
+                .servers(serverRepository.findServers(sort, ascending))
                 .recent(serverRepository.findRecent(MAX_RECENT))
                 .build();
     }
@@ -186,13 +205,19 @@ public class ServerRegistryService implements IServerRegistryService {
     /**
      * 导出收藏配置为 JSON 文本。
      *
-     * @return 导出包 JSON；无收藏时 servers 为空数组
+     * @param ids 只导出这些收藏 id；null 或空表示导出全部收藏
+     * @return 导出包 JSON；无匹配收藏时 servers 为空数组
      * 副作用：只读 server 表
      */
     @Override
-    public synchronized String exportConfig() {
+    public synchronized String exportConfig(List<String> ids) {
+        // 传入 id 集合时按集合过滤，保持库内既有顺序；未匹配到任何记录也返回空数组而不是报错
+        Set<String> wanted = ids == null || ids.isEmpty() ? null : new HashSet<>(ids);
         List<ServerConfigEntry> entries = new ArrayList<>();
         for (SavedServer server : serverRepository.findServers()) {
+            if (wanted != null && !wanted.contains(server.getId())) {
+                continue;
+            }
             entries.add(ServerConfigEntry.builder()
                     .name(server.getName())
                     .address(server.getAddress())
@@ -208,6 +233,17 @@ public class ServerRegistryService implements IServerRegistryService {
         } catch (Exception e) {
             throw new IllegalStateException("生成服务器配置失败: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 导出全部收藏配置为 JSON 文本。
+     *
+     * @return 导出包 JSON；无收藏时 servers 为空数组
+     * 副作用：只读 server 表
+     */
+    @Override
+    public String exportConfig() {
+        return exportConfig(null);
     }
 
     /**
@@ -305,23 +341,24 @@ public class ServerRegistryService implements IServerRegistryService {
     }
 
     /**
-     * 把当前收藏写入 JSON 文件。
+     * 把收藏写入 JSON 文件。
      *
      * @param path 目标文件绝对路径，扩展名必须是 .json
+     * @param ids  只导出这些收藏 id；null 或空表示导出全部收藏
      * @return 写入的文件绝对路径
      * @throws IllegalArgumentException 路径为空或不是 .json
      * @throws IllegalStateException    目录不存在或写入失败
      * 副作用：覆盖写入目标文件（UTF-8）
      */
     @Override
-    public synchronized String exportConfigFile(String path) {
+    public synchronized String exportConfigFile(String path, List<String> ids) {
         Path file = requireJsonFile(path);
         Path parent = file.getParent();
         if (parent != null && !Files.isDirectory(parent)) {
             throw new IllegalStateException("目标目录不存在：" + parent);
         }
         try {
-            Files.writeString(file, exportConfig(), StandardCharsets.UTF_8);
+            Files.writeString(file, exportConfig(ids), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("写入配置文件失败: " + e.getMessage(), e);
         }

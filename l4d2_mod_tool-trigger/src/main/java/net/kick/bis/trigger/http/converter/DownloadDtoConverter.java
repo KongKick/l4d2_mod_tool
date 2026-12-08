@@ -9,8 +9,10 @@ package net.kick.bis.trigger.http.converter;
 
 import net.kick.bis.api.dto.DownloadDeleteResultDTO;
 import net.kick.bis.api.dto.DownloadTaskDTO;
+import net.kick.bis.api.dto.DownloadTaskDetailDTO;
 import net.kick.bis.domain.download.model.valobj.DownloadDeleteResult;
 import net.kick.bis.domain.download.model.valobj.DownloadTask;
+import net.kick.bis.domain.download.model.valobj.DownloadTaskDetail;
 import net.kick.bis.domain.download.model.valobj.FileLocateCandidate;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
@@ -61,8 +63,27 @@ public class DownloadDtoConverter {
     }
 
     /**
-     * 删除结果 → DTO，候选列表逐项映射。
+     * 下载任务详情 → DTO；任务快照复用列表口径。
      *
+     * @param detail 领域详情结果
+     * @return DTO；null 入参返回 null
+     */
+    public DownloadTaskDetailDTO toDetailDTO(DownloadTaskDetail detail) {
+        if (detail == null) {
+            return null;
+        }
+        DownloadTaskDetailDTO dto = new DownloadTaskDetailDTO();
+        BeanUtils.copyProperties(detail, dto, "task", "sources", "secondaryTags", "previews", "workshopTags");
+        dto.setTask(toTaskDTO(detail.getTask()));
+        dto.setSources(detail.getSources() == null ? new ArrayList<>() : detail.getSources());
+        dto.setSecondaryTags(detail.getSecondaryTags() == null ? new ArrayList<>() : detail.getSecondaryTags());
+        dto.setPreviews(detail.getPreviews() == null ? new ArrayList<>() : detail.getPreviews());
+        dto.setWorkshopTags(detail.getWorkshopTags() == null ? new ArrayList<>() : detail.getWorkshopTags());
+        return dto;
+    }
+
+    /**
+     * 删除结果 → DTO，候选列表逐项映射。     *
      * @param result 领域结果
      * @return DTO；null 入参返回 null
      */

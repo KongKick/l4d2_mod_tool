@@ -24,4 +24,8 @@ public class SavedServer {
     private String address;
     /** 排序权重，越大越靠前 */
     private Integer weight;
+    /** 创建时间（ISO-8601 字符串）；新增记录由数据库自动填充 */
+    private String createdAt;
+    /** 最后更新时间（ISO-8601 字符串） */
+    private String updatedAt;
 }
