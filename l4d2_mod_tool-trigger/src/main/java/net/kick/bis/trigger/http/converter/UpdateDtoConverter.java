@@ -1,11 +1,15 @@
 package net.kick.bis.trigger.http.converter;
 
 import net.kick.bis.api.dto.UpdateCheckResultDTO;
+import net.kick.bis.api.dto.UpdateMirrorDTO;
 import net.kick.bis.api.dto.UpdateProgressDTO;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
+import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 /**
  * 版本检查结果 / 下载进度 领域模型 → API DTO 的映射。
@@ -45,5 +49,23 @@ public class UpdateDtoConverter {
         UpdateProgressDTO dto = new UpdateProgressDTO();
         BeanUtils.copyProperties(progress, dto);
         return dto;
+    }
+
+    /**
+     * 下载源列表 → 响应 DTO。
+     *
+     * @param mirrors 领域下载源列表；null 或空返回空列表
+     * @return 与入参顺序一致的 DTO 列表
+     */
+    public List<UpdateMirrorDTO> toMirrorDTOList(List<UpdateMirror> mirrors) {
+        if (mirrors == null || mirrors.isEmpty()) {
+            return List.of();
+        }
+        return mirrors.stream()
+                .map(mirror -> UpdateMirrorDTO.builder()
+                        .url(mirror.getUrl())
+                        .latencyMs(mirror.getLatencyMs())
+                        .build())
+                .toList();
     }
 }

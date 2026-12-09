@@ -66,6 +66,18 @@ public final class Constants {
 
     public final static String DOT = ".";
 
+    /** Steam 创意工坊文件 CDN 域名 */
+    public final static String STEAM_CDN_HOST = "cdn.steamusercontent.com";
+
+    /** Steam 创意工坊图片 CDN 域名 */
+    public final static String STEAM_IMAGE_HOST = "images.steamusercontent.com";
+
+    /** ZHR 工坊图片加速器默认节点；该节点要求带 ZHR 页面 Referer */
+    public final static String ZHR_IMAGE_ACCELERATOR_HOST = "accelerator.zhrradiantcos.top";
+
+    /** ZHR 工坊图片加速器联通线路节点 */
+    public final static String ZHR_IMAGE_ACCELERATOR_LA_HOST = "la-accelerator.zhrradiantcos.top";
+
     /** 界面仓库的 GitHub 最新 Release 接口；REST API 路径必须带 /repos/ 前缀 */
     public final static String RELEASE_API_URL = "https://api.github.com/repos/KongKick/l4d2-mod-tool-ui/releases/latest";
 

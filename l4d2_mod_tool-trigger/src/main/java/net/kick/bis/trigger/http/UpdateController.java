@@ -9,6 +9,8 @@ package net.kick.bis.trigger.http;
  */
 
 import net.kick.bis.api.dto.UpdateCheckResultDTO;
+import net.kick.bis.api.dto.UpdateDownloadRequestDTO;
+import net.kick.bis.api.dto.UpdateMirrorDTO;
 import net.kick.bis.api.dto.UpdateProgressDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
@@ -20,14 +22,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.List;
 
 /**
  * 版本检查与更新下载接口。
  *
  * <p>检查与下载都由后端发起，避免前端直连 GitHub 受 WebView 网络策略影响；
+ * 下载前可读取并测速 GitHub 镜像，安装包请求由后端按所选镜像前缀拼接；
  * 接口只返回版本号与下载进度，是否「比自己新」由前端比较。
  *
  * <p>生命周期：Spring 单例 Bean。
@@ -60,6 +66,33 @@ public class UpdateController {
     }
 
     /**
+     * 读取可用的安装包下载源（GitHub 直连 + 固定镜像），不做测速。
+     *
+     * <p>前端打开更新弹窗时先拿列表占位，再调用 {@link #probeMirrors()} 填延迟。
+     *
+     * @return 下载源列表，latencyMs 均为 0
+     * 副作用：无
+     */
+    @GetMapping("/mirrors")
+    public Response<List<UpdateMirrorDTO>> getMirrors() {
+        return Response.success(dtoConverter.toMirrorDTOList(updateService.mirrors()));
+    }
+
+    /**
+     * 对全部下载源并行测速，返回每一个源的延迟。
+     *
+     * <p>同步等待所有探测完成，单个源最多约 6 秒（HEAD 超时后再 GET）；
+     * 全部超时也不会抛异常，latencyMs 为 -1。
+     *
+     * @return 与 {@link #getMirrors()} 顺序一致的测速结果
+     * 副作用：对每个下载源发起 HEAD/GET 请求
+     */
+    @PostMapping("/mirrors/probe")
+    public Response<List<UpdateMirrorDTO>> probeMirrors() {
+        return Response.success(dtoConverter.toMirrorDTOList(updateService.probeMirrors()));
+    }
+
+    /**
      * 立即触发一次检查（用户点击刷新按钮时调用）。
      *
      * <p>同步等待结果，最长约 8 秒（内部请求超时）；超时不会抛异常，返回 error 状态。
@@ -78,12 +111,15 @@ public class UpdateController {
      *
      * <p>已在下载中时直接返回当前进度；没有安装包直链时返回 failed 阶段，由前端提示手动下载。
      *
+     * @param request 下载源选择；null 或 mirror 为空表示 GitHub 直连
      * @return 初始下载进度
      * 副作用：写数据目录 updates 文件夹；后台线程下载并广播 SSE 进度
      */
     @PostMapping("/download")
-    public Response<UpdateProgressDTO> download() {
-        UpdateProgress progress = updateService.startDownload();
+    public Response<UpdateProgressDTO> download(
+            @RequestBody(required = false) UpdateDownloadRequestDTO request) {
+        String mirror = request == null ? null : request.getMirror();
+        UpdateProgress progress = updateService.startDownload(mirror);
         return Response.success(dtoConverter.toProgressDTO(progress));
     }
 

@@ -4,16 +4,18 @@ package net.kick.bis.domain.cfgStore.service;
  * 文件职责：本地工具配置的领域服务，读写 SQLite 的 app_config 表（通过 IAppConfigRepository）。
  * 所属层：领域服务层（domain.cfgStore）。
  * 关键依赖：IAppConfigRepository（infrastructure 实现，SQLite + MyBatis-Plus）。
- * 数据流：Controller -> get/save -> Repository -> app_config 表；配置以键值对存储，目前只有 addons 目录一项。
+ * 数据流：Controller -> get/save -> Repository -> app_config 表；配置以键值对存储，
+ *         包含 addons 目录、回收站保留天数、网络加速与工坊数据源。
  */
 
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.adapter.repository.IAppConfigRepository;
+import net.kick.bis.types.enums.WorkshopDataSourceEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
- * 本地工具配置：目前只有 addons 目录一项。
+ * 本地工具配置：读取与按字段增量保存 app_config 中的配置项。
  *
  * <p>生命周期：Spring 单例（@Service），不缓存配置，每次读写直接访问 SQLite。
  * 线程安全：单次读写由 SQLite 连接（单连接池）串行化；get 每次返回新建的 Config，调用方修改不会影响库。
@@ -37,6 +39,10 @@ public class ToolConfigStore implements IConfigStore {
         Config config = new Config();
         config.setAddonDir(appConfigRepository.find(KEY_ADDON_DIR));
         config.setRecycleRetentionDays(parseDays(appConfigRepository.find(KEY_RECYCLE_RETENTION_DAYS)));
+        config.setWorkshopIpEnabled(parseBoolean(appConfigRepository.find(KEY_WORKSHOP_IP_ENABLED)));
+        config.setWorkshopIpMode(defaultIfBlank(appConfigRepository.find(KEY_WORKSHOP_IP_MODE), "auto"));
+        config.setWorkshopFixedIp(appConfigRepository.find(KEY_WORKSHOP_FIXED_IP));
+        config.setWorkshopDataSource(parseWorkshopDataSource(appConfigRepository.find(KEY_WORKSHOP_DATA_SOURCE)));
         return config;
     }
 
@@ -60,6 +66,39 @@ public class ToolConfigStore implements IConfigStore {
             appConfigRepository.upsert(KEY_RECYCLE_RETENTION_DAYS,
                     String.valueOf(Math.max(0, config.getRecycleRetentionDays())));
         }
+        if (config.getWorkshopIpEnabled() != null) {
+            appConfigRepository.upsert(KEY_WORKSHOP_IP_ENABLED,
+                    String.valueOf(config.getWorkshopIpEnabled()));
+        }
+        if (config.getWorkshopIpMode() != null) {
+            appConfigRepository.upsert(KEY_WORKSHOP_IP_MODE, config.getWorkshopIpMode());
+        }
+        if (config.getWorkshopFixedIp() != null) {
+            appConfigRepository.upsert(KEY_WORKSHOP_FIXED_IP, config.getWorkshopFixedIp());
+        }
+        if (config.getWorkshopDataSource() != null) {
+            appConfigRepository.upsert(KEY_WORKSHOP_DATA_SOURCE,
+                    WorkshopDataSourceEnum.fromValue(config.getWorkshopDataSource()).getValue());
+        }
+    }
+
+    /** 工坊数据源缺失或非法时回退老唐镜像，避免一条脏配置让整个工坊不可用 */
+    private String parseWorkshopDataSource(String value) {
+        try {
+            return WorkshopDataSourceEnum.fromValue(value).getValue();
+        } catch (IllegalArgumentException e) {
+            return WorkshopDataSourceEnum.LAOYUTANG.getValue();
+        }
+    }
+
+    /** 解析布尔配置；缺失或非法按 false 处理 */
+    private Boolean parseBoolean(String value) {
+        return value != null && Boolean.parseBoolean(value.trim());
+    }
+
+    /** 空值回退默认值 */
+    private String defaultIfBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
     }
 
     /** 解析保留天数；缺失或非法按 0（永不清理）处理 */

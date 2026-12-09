@@ -1,20 +1,22 @@
 package net.kick.bis.trigger.http;
 
 /*
- * 文件职责：本地工具配置接口，读取/保存 addons 目录（持久化到 SQLite 的 app_config 表）。
+ * 文件职责：本地工具配置接口，读取/保存 addons 目录、回收站保留天数、网络加速与工坊数据源。
  * 所属层：trigger / 接口层。
  * 关键依赖：domain.cfgStore 的 IConfigStore（SQLite app_config 表）。
- * 数据流：GET 读取 app_config；POST 校验目录存在后写入 addon_dir 配置项。
+ * 数据流：GET 读取 app_config；POST 校验参数后按字段写入对应配置项。
  */
 
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.api.dto.SaveAddonDirRequestDTO;
 import net.kick.bis.api.dto.SaveRecycleRetentionRequestDTO;
+import net.kick.bis.api.dto.SaveWorkshopDataSourceRequestDTO;
 import net.kick.bis.api.dto.ToolConfigResponseDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.service.IConfigStore;
 import net.kick.bis.trigger.http.converter.ToolConfigDtoConverter;
+import net.kick.bis.types.enums.WorkshopDataSourceEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -27,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.File;
 
 /**
- * 本地工具配置接口：读取与保存 addons 目录。
+ * 本地工具配置接口：读取与保存各配置项。
  *
  * <p>生命周期：Spring 单例 Bean。
  * 线程安全：无本地状态；并发保存由 SQLite 单连接池串行化。
@@ -46,7 +48,7 @@ public class ToolConfigController {
     private ToolConfigDtoConverter dtoConverter;
 
     /**
-     * 读取当前配置（仅 addons 目录）。
+     * 读取当前配置。
      *
      * @return 配置 DTO；不会失败
      * 副作用：只读 SQLite app_config 表
@@ -98,6 +100,27 @@ public class ToolConfigController {
         config.setRecycleRetentionDays(days);
         configStore.save(config);
         log.info("回收站保留天数已更新: {}", days);
+        return Response.success(true);
+    }
+
+    /**
+     * 保存工坊数据源选择。
+     *
+     * @param requestDTO 含 source，必须是已注册的数据源值
+     * @return 成功返回 true；值为空或未知返回 0002
+     * 副作用：写入或更新 app_config 表中的 workshop_data_source 配置项
+     */
+    @PostMapping("/workshopDataSource")
+    public Response<Boolean> saveWorkshopDataSource(@RequestBody SaveWorkshopDataSourceRequestDTO requestDTO) {
+        String source = requestDTO == null ? null : requestDTO.getSource();
+        if (StringUtils.isBlank(source)) {
+            return Response.error("0002", "数据源不能为空");
+        }
+        WorkshopDataSourceEnum sourceEnum = WorkshopDataSourceEnum.fromValue(source);
+        Config config = new Config();
+        config.setWorkshopDataSource(sourceEnum.getValue());
+        configStore.save(config);
+        log.info("工坊数据源已更新: {} ({})", sourceEnum.getValue(), sourceEnum.getDesc());
         return Response.success(true);
     }
 }

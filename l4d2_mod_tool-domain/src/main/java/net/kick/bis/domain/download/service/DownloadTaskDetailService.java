@@ -18,8 +18,7 @@ import net.kick.bis.domain.vpk.model.valobj.VpkDetail;
 import net.kick.bis.domain.vpk.model.valobj.VpkSummary;
 import net.kick.bis.domain.vpk.service.support.VpkDetailReader;
 import net.kick.bis.domain.vpk.service.support.VpkParser;
-import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
-import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.service.IWorkshopService;
 import net.kick.bis.types.enums.DownloadSourceEnum;
 import org.apache.commons.lang3.StringUtils;
@@ -112,13 +111,13 @@ public class DownloadTaskDetailService implements IDownloadTaskDetailService {
         if (task.getSource() == DownloadSourceEnum.WORKSHOP && StringUtils.isNotBlank(task.getSourceId())) {
             workshopUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=" + task.getSourceId();
             try {
-                WorkshopDetailView view = workshopService.detailView(task.getSourceId());
-                if (view != null) {
-                    if (view.getPreviews() != null) previews.addAll(view.getPreviews());
-                    if (view.getTags() != null) workshopTags.addAll(view.getTags());
-                    WorkshopItem main = view.getMain();
-                    if (StringUtils.isBlank(previewImage) && main != null) {
-                        previewImage = main.getPreviewUrl();
+                // 详情只需要图集 / 标签 / 封面，不走完整 parse，避免为预览图多等一次条目解析
+                WorkshopDetailExtras extras = workshopService.detailExtras(task.getSourceId());
+                if (extras != null) {
+                    if (extras.getPreviews() != null) previews.addAll(extras.getPreviews());
+                    if (extras.getTags() != null) workshopTags.addAll(extras.getTags());
+                    if (StringUtils.isBlank(previewImage) && !previews.isEmpty()) {
+                        previewImage = previews.get(0);
                     }
                     sources.add("workshop");
                 }

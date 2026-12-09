@@ -29,4 +29,16 @@ public class ToolConfigResponseDTO implements Serializable {
 
     /** 回收站自动清理保留天数：0 表示永不自动清理 */
     private Integer recycleRetentionDays;
+
+    /** 是否开启 Steam CDN 优选 IP 加速 */
+    private Boolean workshopIpEnabled;
+
+    /** 优选 IP 加速模式：auto / manual */
+    private String workshopIpMode;
+
+    /** 手动模式固定 IP；空表示未指定 */
+    private String workshopFixedIp;
+
+    /** 工坊数据源：laoyutang / zhrradiant */
+    private String workshopDataSource;
 }

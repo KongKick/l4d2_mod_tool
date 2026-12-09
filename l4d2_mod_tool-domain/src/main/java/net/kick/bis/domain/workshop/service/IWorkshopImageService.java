@@ -1,0 +1,26 @@
+package net.kick.bis.domain.workshop.service;
+
+/*
+ * 文件职责：工坊图片代理读取契约，隔离 Controller 与具体 HTTP 实现。
+ * 所属领域：workshop。
+ * 关键依赖：WorkshopImage。
+ * 数据流：前端 <img> → /api/v1/workshop/image?url= → 本服务 → Steam 优选 IP / ZHR 直连转发。
+ */
+
+import net.kick.bis.domain.workshop.model.valobj.WorkshopImage;
+
+/**
+ * 工坊图片代理服务。
+ */
+public interface IWorkshopImageService {
+
+    /**
+     * 读取一张工坊图片。
+     *
+     * @param url 图片地址；Steam 图片走优选 IP，ZHR 加速器图片走带 Referer 的直连转发
+     * @return 图片二进制与 Content-Type
+     * @throws IllegalArgumentException URL 为空、协议或域名不合法
+     * @throws net.kick.bis.types.exception.AppException 上游非 200、不是图片或读取失败（0007）
+     */
+    WorkshopImage load(String url);
+}

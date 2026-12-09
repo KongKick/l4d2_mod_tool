@@ -10,6 +10,18 @@ public interface IConfigStore {
     /** app_config 表中回收站自动清理保留天数的键名（0 表示永不清理） */
     String KEY_RECYCLE_RETENTION_DAYS = "recycle_retention_days";
 
+    /** app_config 表中 Steam CDN 优选 IP 总开关的键名（true / false） */
+    String KEY_WORKSHOP_IP_ENABLED = "workshop_ip_enabled";
+
+    /** app_config 表中优选 IP 加速模式的键名（auto / manual） */
+    String KEY_WORKSHOP_IP_MODE = "workshop_ip_mode";
+
+    /** app_config 表中手动模式固定 IP 的键名 */
+    String KEY_WORKSHOP_FIXED_IP = "workshop_fixed_ip";
+
+    /** app_config 表中工坊数据源的键名（laoyutang / zhrradiant） */
+    String KEY_WORKSHOP_DATA_SOURCE = "workshop_data_source";
+
     /**
      * 读取当前配置。
      *

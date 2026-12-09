@@ -31,6 +31,12 @@
             <version>${sqlite-jdbc.version}</version>
         </dependency>
 
+        <!-- HTTP 流式客户端：支持自定义 DnsResolver，把 Steam CDN 域名解析到优选 IP -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

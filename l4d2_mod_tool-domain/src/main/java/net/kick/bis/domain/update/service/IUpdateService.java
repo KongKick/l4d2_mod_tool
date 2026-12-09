@@ -7,7 +7,10 @@ package net.kick.bis.domain.update.service;
  */
 
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
+import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
+
+import java.util.List;
 
 /**
  * 版本检查与安装包下载服务。
@@ -16,7 +19,7 @@ import net.kick.bis.domain.update.model.valobj.UpdateProgress;
  * 前端再通过接口读取最近一次结果，据此在版本号旁决定要不要标红点。
  * 服务不判断「是否比当前版本新」——后端版本号与界面版本号不同源，比较交给前端。
  *
- * <p>检查结果里带上 Release 的安装包信息，前端可直接调用 {@link #startDownload()}
+ * <p>检查结果里带上 Release 的安装包信息，前端可直接调用 {@link #startDownload(String)}
  * 在应用内下载，不需要打开浏览器。
  */
 public interface IUpdateService {
@@ -39,14 +42,33 @@ public interface IUpdateService {
     UpdateCheckResult current();
 
     /**
+     * 读取可用的安装包下载源（GitHub 直连 + 固定镜像列表），不做测速。
+     *
+     * @return 直连在首位、镜像在后的列表；延迟字段统一为 0（待测速）
+     */
+    List<UpdateMirror> mirrors();
+
+    /**
+     * 对所有下载源并行测速。
+     *
+     * <p>优先探测本次 Release 安装包的真实地址，避免只测镜像首页导致「首页快、下载慢」；
+     * 没有安装包直链时退化为探测各镜像自身。
+     *
+     * @return 与 {@link #mirrors()} 顺序一致的列表，latencyMs 为 -1 表示超时/不可用
+     * 副作用：对每个下载源发起 HEAD（失败时 GET）请求
+     */
+    List<UpdateMirror> probeMirrors();
+
+    /**
      * 开始下载最近一次检查得到的安装包。
      *
      * <p>已在下载中时直接返回当前进度，不会重复建任务；没有安装包信息时返回失败进度。
      *
+     * @param mirror 下载源前缀；空字符串表示 GitHub 直连
      * @return 初始进度快照（阶段为 downloading 或 failed）
      * 副作用：写数据目录下的 updates 文件夹，广播进度事件
      */
-    UpdateProgress startDownload();
+    UpdateProgress startDownload(String mirror);
 
     /**
      * 读取安装包下载进度，不发起网络请求。

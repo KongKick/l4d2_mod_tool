@@ -22,6 +22,8 @@ import net.kick.bis.domain.minidump.model.valobj.MinidumpResult;
 import net.kick.bis.domain.mod.model.valobj.ModelStat;
 import net.kick.bis.domain.mod.model.valobj.ModelStatsResult;
 import net.kick.bis.domain.mod.model.valobj.ModModelStats;
+import net.kick.bis.domain.network.model.valobj.NetworkAccelerationStatus;
+import net.kick.bis.domain.network.model.valobj.NetworkIpOption;
 import net.kick.bis.domain.recycle.model.valobj.RecycleManifest;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestorePlan;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestoreResult;
@@ -43,9 +45,11 @@ import net.kick.bis.domain.spray.model.valobj.SprayInstallResult;
 import net.kick.bis.domain.spray.model.valobj.SprayPreview;
 import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
+import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
 import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
@@ -109,6 +113,9 @@ import org.springframework.context.annotation.Configuration;
         // 下载
         DownloadDeleteResult.class,
         DownloadTaskDetail.class,
+        // 网络加速
+        NetworkAccelerationStatus.class,
+        NetworkIpOption.class,
         // 数据清理
         MaintenanceScanResult.class,
         MaintenanceCleanResult.class,
@@ -149,8 +156,10 @@ import org.springframework.context.annotation.Configuration;
         WorkshopListItem.class,
         WorkshopList.class,
         WorkshopDetailView.class,
+        WorkshopDetailExtras.class,
         // 版本检查（Converter 用 BeanUtils 复制领域结果）
         UpdateCheckResult.class,
+        UpdateMirror.class,
         UpdateProgress.class,
 })
 public class NativeHintsConfig {

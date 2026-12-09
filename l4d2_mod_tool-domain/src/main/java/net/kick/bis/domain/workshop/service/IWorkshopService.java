@@ -1,5 +1,6 @@
 package net.kick.bis.domain.workshop.service;
 
+import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopList;
@@ -46,4 +47,18 @@ public interface IWorkshopService {
      * 副作用：发起 2 次以上工坊镜像 HTTP 请求
      */
     WorkshopDetailView detailView(String id);
+
+    /**
+     * 只取工坊详情增强信息（预览图 / 标签 / 作者 / 描述），不解析下载条目。
+     *
+     * <p>下载任务详情只需要展示图集与标签，不需要可下载项，因此可跳过 /parse，
+     * 避免为了预览图多等一次完整条目解析。
+     *
+     * @param id 工坊 ID，必须为 1~20 位数字
+     * @return 增强信息；上游无数据时返回空对象
+     * @throws IllegalArgumentException ID 非法
+     * @throws IllegalStateException 上游错误
+     * 副作用：发起 1 次工坊镜像 HTTP 请求
+     */
+    WorkshopDetailExtras detailExtras(String id);
 }

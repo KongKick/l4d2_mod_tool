@@ -3,9 +3,9 @@ package net.kick.bis.domain.download.service;
 /*
  * 文件职责：通用后台下载实现：任务生命周期、临时文件、进度事件、落盘命名与清理。
  * 所属领域：download（公共下载管理模块），不感知资源类型，工坊 / 直链等来源共用。
- * 关键依赖：JDK HttpClient（流式响应）、固定线程池、ConcurrentHashMap 活跃任务表、
+ * 关键依赖：IHttpStreamClient（流式响应，支持按优选 IP 拨号）、固定线程池、ConcurrentHashMap 活跃任务表、
  *          IDownloadTaskRepository（SQLite download_task 表）、IDownloadEventPublisher（SSE 广播）、
- *          DataDirs（临时文件目录）。
+ *          DataDirs（临时文件目录）、INetworkAccelerationService（Steam CDN 优选 IP）。
  * 数据流：DownloadRequest.fileUrl → <数据目录>/download-temp/<taskId>.part → 成功后移动到 saveDir/fileName；
  *         状态变化写库并广播，下载中高频进度只留在内存。
  */
@@ -23,6 +23,9 @@ import net.kick.bis.domain.download.model.valobj.DownloadTask;
 import net.kick.bis.domain.download.model.valobj.FileLocateCandidate;
 import net.kick.bis.domain.download.service.deleter.DownloadFileDeleterFactory;
 import net.kick.bis.domain.download.service.locator.DownloadFileLocator;
+import net.kick.bis.domain.network.adapter.port.IHttpStreamClient;
+import net.kick.bis.domain.network.adapter.port.IHttpStreamClient.HttpStreamResponse;
+import net.kick.bis.domain.network.service.INetworkAccelerationService;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.DataDirs;
 import net.kick.bis.types.common.FileTypeConstants;
@@ -36,17 +39,12 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -92,6 +90,14 @@ public class DownloadService implements IDownloadService {
     @Autowired
     private DownloadFileDeleterFactory deleterFactory;
 
+    /** 流式 HTTP 客户端：Steam CDN 链接按当前优选 IP 拨号，其他链接走系统 DNS */
+    @Autowired
+    private IHttpStreamClient httpStreamClient;
+
+    /** 网络加速服务：任务创建时解析当前优选 IP，重试时也会重新取一次 */
+    @Autowired
+    private INetworkAccelerationService networkAccelerationService;
+
     private final ExecutorService pool = Executors.newFixedThreadPool(DEFAULT_POOL_SIZE, runnable -> {
         Thread thread = new Thread(runnable, "download-worker");
         thread.setDaemon(true);
@@ -99,10 +105,6 @@ public class DownloadService implements IDownloadService {
     });
     private final Map<String, TaskState> tasks = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(15))
-            .followRedirects(HttpClient.Redirect.ALWAYS)
-            .build();
 
     @Override
     public List<String> start(List<DownloadRequest> requests) {
@@ -136,6 +138,7 @@ public class DownloadService implements IDownloadService {
         task.sourceId = sourceId;
         task.title = StringUtils.defaultIfBlank(request.getTitle(), sourceId);
         task.fileUrl = request.getFileUrl();
+        task.preferredIp = networkAccelerationService.preferredIpFor(request.getFileUrl());
         task.filename = buildFilename(sourceId, request.getFileName());
         task.expectedSize = request.getExpectedSize();
         task.saveDir = request.getSaveDir();
@@ -568,59 +571,53 @@ public class DownloadService implements IDownloadService {
             Files.createDirectories(tempDir);
             part = tempDir.resolve(task.id + FileTypeConstants.part());
 
-            HttpRequest request = HttpRequest.newBuilder(URI.create(task.fileUrl))
-                    .timeout(Duration.ofMinutes(30))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) L4D2ModTool")
-                    .GET()
-                    .build();
-            HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            if (response.statusCode() != 200) {
-                // 关闭响应流，避免连接被占住
-                try (InputStream ignored = response.body()) {
+            long downloaded = 0L;
+            try (HttpStreamResponse response = httpStreamClient.get(
+                    task.fileUrl, task.preferredIp, null, 30 * 60)) {
+                if (response.statusCode() != 200) {
                     throw new HttpStatusException(response.statusCode());
                 }
-            }
 
-            long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(0L);
-            // 服务器没给 Content-Length 时退回来源声明的大小，二者都为 0 时进度只能显示 0
-            synchronized (task) {
-                if (contentLength > 0) {
-                    task.totalBytes = contentLength;
-                } else if (task.totalBytes <= 0) {
-                    task.totalBytes = task.expectedSize;
-                }
-                task.status = DownloadTaskStatusEnum.DOWNLOADING;
-            }
-            publish(task);
-
-            long downloaded = 0L;
-            long lastEmit = System.nanoTime();
-            long lastBytes = 0L;
-            byte[] buffer = new byte[64 * 1024];
-
-            try (InputStream input = response.body();
-                 OutputStream output = Files.newOutputStream(part,
-                         StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    if (task.cancelled) {
-                        throw new DownloadCancelledException();
+                long contentLength = response.contentLength();
+                // 服务器没给 Content-Length 时退回来源声明的大小，二者都为 0 时进度只能显示 0
+                synchronized (task) {
+                    if (contentLength > 0) {
+                        task.totalBytes = contentLength;
+                    } else if (task.totalBytes <= 0) {
+                        task.totalBytes = task.expectedSize;
                     }
-                    output.write(buffer, 0, read);
-                    downloaded += read;
-                    long now = System.nanoTime();
-                    // 每 200ms 才发布一次进度，避免小分块高频写 SSE
-                    if (now - lastEmit >= PROGRESS_INTERVAL_NANOS) {
-                        double seconds = (now - lastEmit) / 1_000_000_000.0;
-                        long speed = seconds > 0 ? Math.round((downloaded - lastBytes) / seconds) : 0L;
-                        synchronized (task) {
-                            task.downloadedBytes = downloaded;
-                            task.speed = speed;
-                            task.progress = percent(downloaded, task.totalBytes);
+                    task.status = DownloadTaskStatusEnum.DOWNLOADING;
+                }
+                publish(task);
+
+                long lastEmit = System.nanoTime();
+                long lastBytes = 0L;
+                byte[] buffer = new byte[64 * 1024];
+
+                try (InputStream input = response.body();
+                     OutputStream output = Files.newOutputStream(part,
+                             StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        if (task.cancelled) {
+                            throw new DownloadCancelledException();
                         }
-                        publish(task);
-                        lastEmit = now;
-                        lastBytes = downloaded;
+                        output.write(buffer, 0, read);
+                        downloaded += read;
+                        long now = System.nanoTime();
+                        // 每 200ms 才发布一次进度，避免小分块高频写 SSE
+                        if (now - lastEmit >= PROGRESS_INTERVAL_NANOS) {
+                            double seconds = (now - lastEmit) / 1_000_000_000.0;
+                            long speed = seconds > 0 ? Math.round((downloaded - lastBytes) / seconds) : 0L;
+                            synchronized (task) {
+                                task.downloadedBytes = downloaded;
+                                task.speed = speed;
+                                task.progress = percent(downloaded, task.totalBytes);
+                            }
+                            publish(task);
+                            lastEmit = now;
+                            lastBytes = downloaded;
+                        }
                     }
                 }
             }
@@ -659,10 +656,6 @@ public class DownloadService implements IDownloadService {
             }
             persist(task);
             publish(task);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            deleteQuietly(part);
-            fail(task, "下载被中断");
         } catch (Exception e) {
             deleteQuietly(part);
             // 不做自动重试：任何异常（超时、5xx、磁盘错误）都直接置为失败，由用户重新发起
@@ -716,7 +709,7 @@ public class DownloadService implements IDownloadService {
      * 未知异常保留原始信息兜底，避免吞掉线索。
      */
     private String friendlyError(Exception e) {
-        if (e instanceof java.net.http.HttpTimeoutException) {
+        if (e instanceof java.net.SocketTimeoutException) {
             return "下载超时，网络较慢时可重试";
         }
         if (e instanceof java.net.UnknownHostException) {
@@ -915,6 +908,8 @@ public class DownloadService implements IDownloadService {
         private String title;
         private String fileUrl;
         private String filename;
+        /** 创建任务时解析到的 Steam CDN 优选 IP；空表示直连 */
+        private String preferredIp;
         private long expectedSize;
         private String saveDir;
         private String cleanupPattern;

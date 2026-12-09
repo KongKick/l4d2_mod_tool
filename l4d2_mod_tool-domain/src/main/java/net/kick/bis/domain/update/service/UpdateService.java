@@ -6,7 +6,7 @@ package net.kick.bis.domain.update.service;
  * 关键依赖：java.net.http.HttpClient（连接 5 秒 / 请求 8 秒超时）、Jackson、Constants 中的接口地址、
  *          DataDirs（安装包落地目录）、IUpdateEventPublisher（SSE 广播）。
  * 数据流：后端启动任务 → 子线程调 check() → 写 volatile 缓存 → trigger 层接口读取；
- *         前端点「下载更新」→ startDownload() → 下载线程写 <数据目录>/updates/<assetName> → 广播进度。
+ *         前端点「下载更新」→ startDownload(String) → 下载线程写 <数据目录>/updates/<assetName> → 广播进度。
  */
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.update.adapter.port.IUpdateEventPublisher;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
+import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.DataDirs;
@@ -33,7 +34,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -65,6 +70,23 @@ public class UpdateService implements IUpdateService {
     /** 安装包下载超时：文件可能有几十 MB，给足时间 */
     private static final Duration DOWNLOAD_TIMEOUT = Duration.ofMinutes(30);
 
+    /** 下载源测速超时：与参考项目保持一致，3 秒内没有响应就按「超时」展示 */
+    private static final Duration MIRROR_PROBE_TIMEOUT = Duration.ofSeconds(3);
+
+    /**
+     * GitHub 安装包镜像前缀。
+     *
+     * <p>顺序只影响下拉框默认排序，最终默认项由前端按测速结果选择；
+     * 空字符串不放在这里，由 {@link #mirrors()} 单独补在首位表示直连。
+     */
+    private static final List<String> MIRROR_URLS = List.of(
+            "https://ghfast.top/",
+            "https://gh-proxy.com/",
+            "https://ghproxy.net/",
+            "https://gh.acmsz.top/",
+            "https://hk.gh-proxy.com/"
+    );
+
     /** 进度节流：约 5 次/秒，避免刷爆 SSE */
     private static final long PROGRESS_INTERVAL_NANOS = 200_000_000L;
 
@@ -76,6 +98,12 @@ public class UpdateService implements IUpdateService {
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(CONNECT_TIMEOUT)
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
+    /** 测速专用客户端：连接与请求都用 3 秒，避免慢镜像拖住整个下拉框 */
+    private final HttpClient probeHttpClient = HttpClient.newBuilder()
+            .connectTimeout(MIRROR_PROBE_TIMEOUT)
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
@@ -124,16 +152,117 @@ public class UpdateService implements IUpdateService {
         return progress;
     }
 
+    @Override
+    public List<UpdateMirror> mirrors() {
+        List<UpdateMirror> mirrors = new ArrayList<>(MIRROR_URLS.size() + 1);
+        mirrors.add(UpdateMirror.builder().url("").latencyMs(0L).build());
+        for (String mirror : MIRROR_URLS) {
+            mirrors.add(UpdateMirror.builder().url(mirror).latencyMs(0L).build());
+        }
+        return mirrors;
+    }
+
+    @Override
+    public List<UpdateMirror> probeMirrors() {
+        UpdateCheckResult result = current;
+        String assetUrl = result == null ? null : result.getAssetUrl();
+        List<UpdateMirror> sources = mirrors();
+        List<CompletableFuture<UpdateMirror>> tasks = sources.stream()
+                .map(source -> CompletableFuture.supplyAsync(
+                        () -> probeMirror(source.getUrl(), assetUrl)))
+                .toList();
+        List<UpdateMirror> probed = new ArrayList<>(sources.size());
+        for (CompletableFuture<UpdateMirror> task : tasks) {
+            probed.add(task.join());
+        }
+        return probed;
+    }
+
+    /**
+     * 测一个下载源到实际安装包地址的延迟。
+     *
+     * <p>和参考项目一致，连续探测两次并取第二次：第一次包含 DNS/TLS 建连，
+     * 第二次更接近实际下载时的延迟；第一次失败直接按不可用处理。
+     */
+    private UpdateMirror probeMirror(String mirror, String assetUrl) {
+        String target = mirrorTarget(mirror, assetUrl);
+        long latency = -1L;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            latency = probeTarget(target);
+            if (latency < 0) {
+                return UpdateMirror.builder().url(mirror).latencyMs(-1L).build();
+            }
+        }
+        return UpdateMirror.builder().url(mirror).latencyMs(latency).build();
+    }
+
+    /**
+     * 单次探测：先 HEAD，部分镜像不支持 HEAD 时退回 GET；GET 只拿响应头就关闭流，
+     * 不会把几十 MB 安装包读进内存。
+     *
+     * @return 毫秒延迟；失败或超时返回 -1
+     */
+    private long probeTarget(String target) {
+        long start = System.nanoTime();
+        try {
+            HttpRequest head = HttpRequest.newBuilder(URI.create(target))
+                    .timeout(MIRROR_PROBE_TIMEOUT)
+                    .header("User-Agent", "L4D2ModTool")
+                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                    .build();
+            boolean reachable = false;
+            try {
+                HttpResponse<Void> response = probeHttpClient.send(
+                        head, HttpResponse.BodyHandlers.discarding());
+                reachable = response.statusCode() < 400;
+            } catch (java.net.http.HttpTimeoutException timeout) {
+                // HEAD 已经超时，再发 GET 只会让用户多等一轮，直接按不可用处理
+                return -1L;
+            } catch (Exception ignored) {
+                // HEAD 不被支持或直接失败：继续用 GET 探测
+            }
+            if (!reachable) {
+                HttpRequest get = HttpRequest.newBuilder(URI.create(target))
+                        .timeout(MIRROR_PROBE_TIMEOUT)
+                        .header("User-Agent", "L4D2ModTool")
+                        .GET()
+                        .build();
+                HttpResponse<InputStream> response = probeHttpClient.send(
+                        get, HttpResponse.BodyHandlers.ofInputStream());
+                try (InputStream body = response.body()) {
+                    // 只需要响应头，立即关闭，避免下载整个安装包
+                }
+                if (response.statusCode() >= 400) {
+                    return -1L;
+                }
+            }
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            return Math.max(1L, elapsedMs);
+        } catch (Exception e) {
+            return -1L;
+        }
+    }
+
+    private String mirrorTarget(String mirror, String assetUrl) {
+        String target = StringUtils.defaultIfBlank(assetUrl, "https://github.com");
+        if (StringUtils.isBlank(mirror)) {
+            return target;
+        }
+        String prefix = mirror.endsWith("/") ? mirror : mirror + "/";
+        return prefix + target;
+    }
+
     /**
      * 开始下载最近一次检查到的安装包。
      *
      * <p>已经在下载中时直接返回当前进度；没有安装包直链时返回失败进度，由前端提示去页面手动下载。
      *
+     * @param mirror 下载源前缀；空字符串表示 GitHub 直连
      * @return 初始进度快照
      * 副作用：创建 updates 目录、提交下载线程、广播进度事件
      */
     @Override
-    public UpdateProgress startDownload() {
+    public UpdateProgress startDownload(String mirror) {
         UpdateCheckResult result = current;
         if (result == null || StringUtils.isBlank(result.getAssetUrl())) {
             UpdateProgress failed = UpdateProgress.failed("当前版本没有可用的安装包，请前往 Release 页面手动下载");
@@ -147,10 +276,22 @@ public class UpdateService implements IUpdateService {
         }
         downloadCancelled.set(false);
 
+        String sourceLabel = StringUtils.isBlank(mirror) ? "GitHub 直连" : mirror;
+        String url;
+        try {
+            url = buildDownloadUrl(result.getAssetUrl(), mirror);
+        } catch (Exception e) {
+            downloading.set(false);
+            UpdateProgress failed = UpdateProgress.failed("下载源无效：" + friendlyError(e));
+            progress = failed;
+            eventPublisher.publish(failed);
+            return failed;
+        }
+
         String fileName = StringUtils.defaultIfBlank(result.getAssetName(), "l4d2-mod-tool-setup.exe");
         UpdateProgress initial = UpdateProgress.builder()
                 .stage("downloading")
-                .message("正在下载安装包")
+                .message("正在从 " + sourceLabel + " 下载安装包")
                 .percent(0)
                 .fileName(fileName)
                 .version(result.getLatestVersion())
@@ -159,11 +300,23 @@ public class UpdateService implements IUpdateService {
         progress = initial;
         eventPublisher.publish(initial);
 
-        String url = result.getAssetUrl();
-        Thread worker = new Thread(() -> runDownload(url, fileName), "update-downloader");
+        Thread worker = new Thread(() -> runDownload(url, fileName, sourceLabel), "update-downloader");
         worker.setDaemon(true);
         worker.start();
         return initial;
+    }
+
+    private String buildDownloadUrl(String assetUrl, String mirror) {
+        if (StringUtils.isBlank(mirror)) {
+            return assetUrl;
+        }
+        String prefix = mirror.trim();
+        URI uri = URI.create(prefix);
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            throw new IllegalArgumentException("下载源只支持 HTTP/HTTPS");
+        }
+        return prefix.endsWith("/") ? prefix + assetUrl : prefix + "/" + assetUrl;
     }
 
     @Override
@@ -178,15 +331,17 @@ public class UpdateService implements IUpdateService {
     /**
      * 下载安装包到数据目录并逐块广播进度。
      *
-     * @param url      安装包直链
-     * @param fileName 落盘文件名
+     * @param url         安装包下载地址（可能是镜像拼接后的地址）
+     * @param fileName    落盘文件名
+     * @param sourceLabel 下载源展示名，用于进度和错误提示
      * 副作用：写磁盘与广播 SSE；异常统一转成 failed 进度，不向上抛
      */
-    private void runDownload(String url, String fileName) {
+    private void runDownload(String url, String fileName, String sourceLabel) {
         Path target = DataDirs.updates().resolve(fileName);
         Path part = target.resolveSibling(fileName + ".part");
         try {
             Files.createDirectories(target.getParent());
+            log.info("开始下载更新安装包，下载源={}", sourceLabel);
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(DOWNLOAD_TIMEOUT)
                     .header("User-Agent", "L4D2ModTool")
@@ -195,7 +350,7 @@ public class UpdateService implements IUpdateService {
             HttpResponse<InputStream> response =
                     httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() != 200) {
-                failDownload("下载安装包失败：GitHub 返回 HTTP " + response.statusCode());
+                failDownload("下载安装包失败：" + sourceLabel + " 返回 HTTP " + response.statusCode());
                 return;
             }
             long total = response.headers().firstValueAsLong("Content-Length").orElse(0L);
@@ -229,7 +384,7 @@ public class UpdateService implements IUpdateService {
                         long speed = seconds > 0 ? Math.round((downloaded - lastBytes) / seconds) : 0L;
                         UpdateProgress snapshot = UpdateProgress.builder()
                                 .stage("downloading")
-                                .message("正在下载安装包")
+                                .message("正在从 " + sourceLabel + " 下载安装包")
                                 .percent(percent(downloaded, total))
                                 .downloadedBytes(downloaded)
                                 .totalBytes(total)
@@ -266,7 +421,7 @@ public class UpdateService implements IUpdateService {
             failDownload("下载被中断");
         } catch (Exception e) {
             deleteQuietly(part);
-            failDownload("下载安装包失败：" + friendlyError(e));
+            failDownload("下载安装包失败（" + sourceLabel + "）：" + friendlyError(e));
         } finally {
             downloading.set(false);
             downloadCancelled.set(false);
@@ -313,24 +468,49 @@ public class UpdateService implements IUpdateService {
     /**
      * 请求 GitHub Releases API，解析 tag、页面地址、安装包与更新说明。
      *
-     * <p>安装包优先取名字里带 setup.exe / .msi 的资源；都没有时返回 null，
-     * 前端据此提示用户去 Release 页面手动下载。
+     * <p>优先直连；直连失败时再用前两个镜像转发 API（只给 3 秒），
+     * 避免启动检查被五个镜像的超时叠加拖到几十秒。
      *
      * @return 完成或失败的结果，从不抛异常
-     * 副作用：发起一次 HTTPS 请求
+     * 副作用：最多发起三次 HTTPS 请求
      */
     private UpdateCheckResult requestLatestRelease() {
+        UpdateCheckResult direct = requestRelease(
+                Constants.RELEASE_API_URL, httpClient, REQUEST_TIMEOUT);
+        if (direct.getState() == UpdateCheckStateEnum.OK) {
+            return direct;
+        }
+        for (String mirror : MIRROR_URLS.subList(0, Math.min(2, MIRROR_URLS.size()))) {
+            UpdateCheckResult mirrored = requestRelease(
+                    mirror + Constants.RELEASE_API_URL, probeHttpClient, MIRROR_PROBE_TIMEOUT);
+            if (mirrored.getState() == UpdateCheckStateEnum.OK) {
+                log.info("通过镜像 {} 检查更新成功", mirror);
+                return mirrored;
+            }
+        }
+        return direct;
+    }
+
+    /**
+     * 从指定 Releases API 地址读取并解析最新版本。
+     *
+     * @param apiUrl  API 地址（可能是镜像前缀拼接后的地址）
+     * @param client  使用的 HttpClient
+     * @param timeout 单次请求超时
+     * @return 完成或失败的结果，从不抛异常
+     */
+    private UpdateCheckResult requestRelease(String apiUrl, HttpClient client, Duration timeout) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(Constants.RELEASE_API_URL))
-                    .timeout(REQUEST_TIMEOUT)
+            HttpRequest request = HttpRequest.newBuilder(URI.create(apiUrl))
+                    .timeout(timeout)
                     .header("Accept", "application/vnd.github+json")
                     // GitHub 要求请求必须带 User-Agent，缺省会被 403
                     .header("User-Agent", "L4D2ModTool")
                     .GET()
                     .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                return UpdateCheckResult.error("GitHub 返回 HTTP " + response.statusCode());
+                return UpdateCheckResult.error("更新接口返回 HTTP " + response.statusCode());
             }
             JsonNode node = objectMapper.readTree(response.body());
             String tag = node == null ? null : node.path("tag_name").asText(null);

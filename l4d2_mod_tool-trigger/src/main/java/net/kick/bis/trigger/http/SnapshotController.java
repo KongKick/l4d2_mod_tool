@@ -35,7 +35,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -148,26 +147,6 @@ public class SnapshotController {
             return Response.error("0002", "缺少快照 ID");
         }
         recycleBinService.trashSnapshot(requestDTO.getId());
-        return Response.success(true);
-    }
-
-    /**
-     * 打开快照根目录（不存在则创建）。
-     *
-     * @return 成功返回 true；打开失败返回 UN_ERROR
-     * 异常：由全局异常处理器统一转换
-     * 副作用：创建快照根目录；启动 Windows 资源管理器或其他桌面文件管理器
-     */
-    // TODO(重构): 在 Controller 里直接调 ProcessBuilder / Desktop 打开目录，把 OS 交互混进了接口层；建议移到本地服务层（或前端用文件路径自行打开），Controller 只负责返回路径。
-    @PostMapping("/openDirectory")
-    public Response<Boolean> openDirectory() throws IOException {
-        Path dir = snapshotService.snapshotRoot();
-        Files.createDirectories(dir);
-        if (System.getProperty("os.name", "").toLowerCase().contains("win")) {
-            new ProcessBuilder("explorer.exe", dir.toString()).start();
-        } else {
-            java.awt.Desktop.getDesktop().open(dir.toFile());
-        }
         return Response.success(true);
     }
 
