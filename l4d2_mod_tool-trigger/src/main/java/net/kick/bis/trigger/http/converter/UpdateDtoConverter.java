@@ -1,12 +1,14 @@
 package net.kick.bis.trigger.http.converter;
 
 import net.kick.bis.api.dto.UpdateCheckResultDTO;
+import net.kick.bis.api.dto.UpdateProgressDTO;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
+import net.kick.bis.domain.update.model.valobj.UpdateProgress;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
 /**
- * 版本检查结果 领域模型 → API DTO 的映射。
+ * 版本检查结果 / 下载进度 领域模型 → API DTO 的映射。
  */
 @Component
 public class UpdateDtoConverter {
@@ -27,6 +29,21 @@ public class UpdateDtoConverter {
         UpdateCheckResultDTO dto = new UpdateCheckResultDTO();
         BeanUtils.copyProperties(result, dto, "state");
         dto.setState(result.getState() == null ? null : result.getState().getValue());
+        return dto;
+    }
+
+    /**
+     * 下载进度 → 响应 DTO。
+     *
+     * @param progress 领域进度；null 入参返回 null
+     * @return 响应 DTO
+     */
+    public UpdateProgressDTO toProgressDTO(UpdateProgress progress) {
+        if (progress == null) {
+            return null;
+        }
+        UpdateProgressDTO dto = new UpdateProgressDTO();
+        BeanUtils.copyProperties(progress, dto);
         return dto;
     }
 }

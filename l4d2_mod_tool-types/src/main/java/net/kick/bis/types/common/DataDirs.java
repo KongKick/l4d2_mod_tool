@@ -127,6 +127,11 @@ public final class DataDirs {
         return dataRoot().resolve("logs");
     }
 
+    /** 更新安装包目录：应用内下载的安装包落在这里，安装完成后可随时清理 */
+    public static Path updates() {
+        return dataRoot().resolve("updates");
+    }
+
     /** 旧版数据目录（升级前的默认位置） */
     public static Path legacyDataRoot() {
         return FALLBACK_ROOT;
@@ -201,6 +206,7 @@ public final class DataDirs {
         Files.createDirectories(root.resolve("snapshots"));
         Files.createDirectories(root.resolve("recycle"));
         Files.createDirectories(root.resolve("backups"));
+        Files.createDirectories(root.resolve("updates"));
     }
 
     /* ============================================================

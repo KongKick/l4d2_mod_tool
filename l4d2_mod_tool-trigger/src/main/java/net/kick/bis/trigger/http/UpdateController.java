@@ -1,31 +1,37 @@
 package net.kick.bis.trigger.http;
 
 /*
- * 文件职责：版本检查接口：读取后端启动时自动检查的结果，或手动触发一次检查。
+ * 文件职责：版本检查与安装包下载接口：读取检查结果、触发检查、应用内下载安装包、读取进度与取消。
  * 所属层：trigger / 接口层，只做参数校验与结果映射。
- * 关键依赖：domain.update 的 IUpdateService、UpdateDtoConverter。
- * 数据流：启动子线程 → UpdateService.check() 写缓存 → 前端 GET /check 读取；按钮触发时 POST /refresh。
+ * 关键依赖：domain.update 的 IUpdateService、UpdateEventHub、UpdateDtoConverter。
+ * 数据流：启动子线程 → UpdateService.check() 写缓存 → 前端 GET /check 读取；按钮触发时 POST /refresh；
+ *         POST /download 由后端下载安装包，进度通过 /stream 的 SSE 推送。
  */
 
 import net.kick.bis.api.dto.UpdateCheckResultDTO;
+import net.kick.bis.api.dto.UpdateProgressDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
+import net.kick.bis.domain.update.model.valobj.UpdateProgress;
 import net.kick.bis.domain.update.service.IUpdateService;
+import net.kick.bis.domain.update.service.UpdateEventHub;
 import net.kick.bis.trigger.http.converter.UpdateDtoConverter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 版本检查接口。
+ * 版本检查与更新下载接口。
  *
- * <p>检查本身由后端发起，避免前端直连 GitHub 受 WebView 网络策略影响；
- * 接口只返回版本号，是否「比自己新」由前端比较。
+ * <p>检查与下载都由后端发起，避免前端直连 GitHub 受 WebView 网络策略影响；
+ * 接口只返回版本号与下载进度，是否「比自己新」由前端比较。
  *
  * <p>生命周期：Spring 单例 Bean。
- * 线程安全：无本地状态；并发请求由 UpdateService 内部 CAS 串行化。
+ * 线程安全：无本地状态；检查并发由 UpdateService 内部 CAS 串行化，下载线程唯一。
  *
  * <p>持有的可变状态：无。
  */
@@ -35,6 +41,9 @@ public class UpdateController {
 
     @Autowired
     private IUpdateService updateService;
+
+    @Autowired
+    private UpdateEventHub eventHub;
 
     @Autowired
     private UpdateDtoConverter dtoConverter;
@@ -62,5 +71,52 @@ public class UpdateController {
     public Response<UpdateCheckResultDTO> refresh() {
         UpdateCheckResult result = updateService.check();
         return Response.success(dtoConverter.toResultDTO(result));
+    }
+
+    /**
+     * 开始下载最新版本安装包（应用内下载，不打开浏览器）。
+     *
+     * <p>已在下载中时直接返回当前进度；没有安装包直链时返回 failed 阶段，由前端提示手动下载。
+     *
+     * @return 初始下载进度
+     * 副作用：写数据目录 updates 文件夹；后台线程下载并广播 SSE 进度
+     */
+    @PostMapping("/download")
+    public Response<UpdateProgressDTO> download() {
+        UpdateProgress progress = updateService.startDownload();
+        return Response.success(dtoConverter.toProgressDTO(progress));
+    }
+
+    /**
+     * 读取安装包下载进度（不发起网络请求）。
+     *
+     * @return 当前进度；从未下载过时 stage 为 idle
+     * 副作用：无
+     */
+    @GetMapping("/download")
+    public Response<UpdateProgressDTO> downloadProgress() {
+        return Response.success(dtoConverter.toProgressDTO(updateService.progress()));
+    }
+
+    /**
+     * 取消正在进行的安装包下载。
+     *
+     * @return 是否确实取消了进行中的任务
+     * 副作用：置取消标记；下载线程在下一个缓冲区周期中止并删除临时文件
+     */
+    @PostMapping("/download/cancel")
+    public Response<Boolean> cancelDownload() {
+        return Response.success(updateService.cancelDownload());
+    }
+
+    /**
+     * SSE 订阅安装包下载进度：连接建立后先收到 ready 事件，之后是 progress 事件。
+     *
+     * @return 由 UpdateEventHub 管理的长连接（0 表示永不超时）
+     * 副作用：向事件总线注册订阅者，连接关闭/异常时自动移除
+     */
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream() {
+        return eventHub.subscribe();
     }
 }
