@@ -3,6 +3,7 @@ package net.kick.bis.domain.workshop.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.domain.workshop.adapter.port.IWorkshopHttpClient;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
@@ -15,13 +16,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,8 +28,8 @@ import java.util.Set;
  *
  * <p>该来源返回的图片是 Steam CDN 原始地址，前端仍可走本工具的图片代理与优选 IP。
  *
- * <p>生命周期：Spring 单例（@Component），持有可复用的 HttpClient。
- * 线程安全：无可变字段；HttpClient 本身线程安全，可并发请求。
+ * <p>生命周期：Spring 单例（@Component），HTTP 客户端由 infrastructure 的 IWorkshopHttpClient 持有。
+ * 线程安全：无可变字段；工坊 HTTP 客户端本身线程安全，可并发请求。
  *
  * <p>持有的可变状态：无。
  */
@@ -47,10 +43,8 @@ public class LaoyutangWorkshopDataSource extends AbstractWorkshopDataSource {
     @Autowired
     private ObjectMapper objectMapper;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.ALWAYS)
-            .build();
+    @Autowired
+    private IWorkshopHttpClient workshopHttpClient;
 
     @Override
     public WorkshopDataSourceEnum source() {
@@ -211,20 +205,12 @@ public class LaoyutangWorkshopDataSource extends AbstractWorkshopDataSource {
 
     private JsonNode getJson(String url) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("User-Agent", "L4D2ModTool")
-                    .GET()
-                    .build();
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            IWorkshopHttpClient.Response response = workshopHttpClient.get(url);
             if (response.statusCode() != 200) {
-                throw new AppException(ResponseCode.IO_ERROR, "工坊服务返回 HTTP " + response.statusCode() + "，请稍后重试");
+                throw new AppException(ResponseCode.IO_ERROR,
+                        "工坊服务返回 HTTP " + response.statusCode() + "，请稍后重试");
             }
             return objectMapper.readTree(response.body());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AppException(ResponseCode.IO_ERROR, "请求被中断");
         } catch (AppException e) {
             throw e;
         } catch (Exception e) {
@@ -248,16 +234,10 @@ public class LaoyutangWorkshopDataSource extends AbstractWorkshopDataSource {
     private List<JsonNode> fetchBatch(List<String> ids) {
         try {
             String body = objectMapper.writeValueAsString(ids);
-            HttpRequest request = HttpRequest.newBuilder(URI.create(BASE + "/parse"))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json")
-                    .header("User-Agent", "L4D2ModTool")
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            IWorkshopHttpClient.Response response = workshopHttpClient.postJson(BASE + "/parse", body);
             if (response.statusCode() != 200) {
-                throw new AppException(ResponseCode.IO_ERROR, "工坊服务返回 HTTP " + response.statusCode() + "，请稍后重试");
+                throw new AppException(ResponseCode.IO_ERROR,
+                        "工坊服务返回 HTTP " + response.statusCode() + "，请稍后重试");
             }
             JsonNode node = objectMapper.readTree(response.body());
             if (node == null || !node.isArray()) {
@@ -266,10 +246,7 @@ public class LaoyutangWorkshopDataSource extends AbstractWorkshopDataSource {
             List<JsonNode> list = new ArrayList<>();
             node.forEach(list::add);
             return list;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AppException(ResponseCode.IO_ERROR, "解析被中断");
-        } catch (IllegalArgumentException | AppException e) {
+        } catch (AppException e) {
             throw e;
         } catch (Exception e) {
             throw new AppException(ResponseCode.IO_ERROR, "连接工坊服务失败，请检查网络后重试");

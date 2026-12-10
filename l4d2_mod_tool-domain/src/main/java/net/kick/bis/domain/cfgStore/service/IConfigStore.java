@@ -22,6 +22,12 @@ public interface IConfigStore {
     /** app_config 表中工坊数据源的键名（laoyutang / zhrradiant） */
     String KEY_WORKSHOP_DATA_SOURCE = "workshop_data_source";
 
+    /** app_config 表中工坊 DNS 模式的键名（system / dnspod / alidns / custom） */
+    String KEY_WORKSHOP_DNS_MODE = "workshop_dns_mode";
+
+    /** app_config 表中自定义工坊 DNS 地址的键名 */
+    String KEY_WORKSHOP_DNS_CUSTOM_ADDRESS = "workshop_dns_custom_address";
+
     /**
      * 读取当前配置。
      *

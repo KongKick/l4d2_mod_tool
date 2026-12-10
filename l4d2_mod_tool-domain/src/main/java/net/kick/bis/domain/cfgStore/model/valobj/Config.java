@@ -2,7 +2,7 @@ package net.kick.bis.domain.cfgStore.model.valobj;
 
 import lombok.Data;
 
-/** 应用配置（对应 SQLite 的 app_config 表），包含 addons 目录、回收站保留天数、网络加速与工坊数据源。 */
+/** 应用配置（对应 SQLite 的 app_config 表），包含 addons 目录、回收站保留天数、网络加速、工坊数据源与工坊 DNS。 */
 @Data
 public class Config {
     /** L4D2 addons 目录 */
@@ -17,4 +17,8 @@ public class Config {
     private String workshopFixedIp;
     /** 工坊数据源：laoyutang / zhrradiant，默认 laoyutang */
     private String workshopDataSource;
+    /** 工坊 DNS 模式：system / dnspod / alidns / custom，默认 system */
+    private String workshopDnsMode;
+    /** 自定义工坊 DNS 地址；仅 custom 模式使用 */
+    private String workshopDnsCustomAddress;
 }

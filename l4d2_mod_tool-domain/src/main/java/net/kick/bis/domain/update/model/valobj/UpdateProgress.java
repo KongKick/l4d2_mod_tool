@@ -47,7 +47,7 @@ public class UpdateProgress {
     /** 安装包文件名 */
     private String fileName;
 
-    /** 对应版本号（如 v0.2.3） */
+    /** 对应版本号（如 v0.2.5） */
     private String version;
 
     /** 下载完成后的安装包绝对路径；未完成时为 null */

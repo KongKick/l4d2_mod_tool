@@ -5,12 +5,13 @@ package net.kick.bis.domain.cfgStore.service;
  * 所属层：领域服务层（domain.cfgStore）。
  * 关键依赖：IAppConfigRepository（infrastructure 实现，SQLite + MyBatis-Plus）。
  * 数据流：Controller -> get/save -> Repository -> app_config 表；配置以键值对存储，
- *         包含 addons 目录、回收站保留天数、网络加速与工坊数据源。
+ *         包含 addons 目录、回收站保留天数、网络加速、工坊数据源与工坊 DNS。
  */
 
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.adapter.repository.IAppConfigRepository;
 import net.kick.bis.types.enums.WorkshopDataSourceEnum;
+import net.kick.bis.types.enums.WorkshopDnsModeEnum;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -43,6 +44,8 @@ public class ToolConfigStore implements IConfigStore {
         config.setWorkshopIpMode(defaultIfBlank(appConfigRepository.find(KEY_WORKSHOP_IP_MODE), "auto"));
         config.setWorkshopFixedIp(appConfigRepository.find(KEY_WORKSHOP_FIXED_IP));
         config.setWorkshopDataSource(parseWorkshopDataSource(appConfigRepository.find(KEY_WORKSHOP_DATA_SOURCE)));
+        config.setWorkshopDnsMode(parseWorkshopDnsMode(appConfigRepository.find(KEY_WORKSHOP_DNS_MODE)));
+        config.setWorkshopDnsCustomAddress(appConfigRepository.find(KEY_WORKSHOP_DNS_CUSTOM_ADDRESS));
         return config;
     }
 
@@ -80,6 +83,14 @@ public class ToolConfigStore implements IConfigStore {
             appConfigRepository.upsert(KEY_WORKSHOP_DATA_SOURCE,
                     WorkshopDataSourceEnum.fromValue(config.getWorkshopDataSource()).getValue());
         }
+        if (config.getWorkshopDnsMode() != null) {
+            appConfigRepository.upsert(KEY_WORKSHOP_DNS_MODE,
+                    WorkshopDnsModeEnum.fromValue(config.getWorkshopDnsMode()).getValue());
+        }
+        if (config.getWorkshopDnsCustomAddress() != null) {
+            appConfigRepository.upsert(KEY_WORKSHOP_DNS_CUSTOM_ADDRESS,
+                    config.getWorkshopDnsCustomAddress().trim());
+        }
     }
 
     /** 工坊数据源缺失或非法时回退老唐镜像，避免一条脏配置让整个工坊不可用 */
@@ -88,6 +99,15 @@ public class ToolConfigStore implements IConfigStore {
             return WorkshopDataSourceEnum.fromValue(value).getValue();
         } catch (IllegalArgumentException e) {
             return WorkshopDataSourceEnum.LAOYUTANG.getValue();
+        }
+    }
+
+    /** 工坊 DNS 模式缺失或非法时回退系统 DNS，保持加入该功能前的解析行为 */
+    private String parseWorkshopDnsMode(String value) {
+        try {
+            return WorkshopDnsModeEnum.fromValue(value).getValue();
+        } catch (IllegalArgumentException e) {
+            return WorkshopDnsModeEnum.SYSTEM.getValue();
         }
     }
 

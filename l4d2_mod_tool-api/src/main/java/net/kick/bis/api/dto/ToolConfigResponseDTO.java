@@ -41,4 +41,10 @@ public class ToolConfigResponseDTO implements Serializable {
 
     /** 工坊数据源：laoyutang / zhrradiant */
     private String workshopDataSource;
+
+    /** 工坊 DNS 模式：system / dnspod / alidns / custom */
+    private String workshopDnsMode;
+
+    /** 自定义工坊 DNS 地址；仅 custom 模式使用 */
+    private String workshopDnsCustomAddress;
 }

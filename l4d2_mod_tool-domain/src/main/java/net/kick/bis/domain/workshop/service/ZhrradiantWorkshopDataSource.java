@@ -2,6 +2,7 @@ package net.kick.bis.domain.workshop.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import net.kick.bis.domain.workshop.adapter.port.IWorkshopHttpClient;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
@@ -16,11 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,8 +33,8 @@ import java.util.Set;
  * <p>该接口是第三方 WordPress 插件暴露的接口，不是 Steam 官方稳定 API，因此字段解析全部做空值兜底，
  * 并在详情不可用时及时报错，避免把占位数据当成可下载条目。
  *
- * <p>生命周期：Spring 单例（@Component），持有可复用的 HttpClient。
- * 线程安全：无可变字段；HttpClient 本身线程安全，可并发请求。
+ * <p>生命周期：Spring 单例（@Component），HTTP 客户端由 infrastructure 的 IWorkshopHttpClient 持有。
+ * 线程安全：无可变字段；工坊 HTTP 客户端本身线程安全，可并发请求。
  *
  * <p>持有的可变状态：无。
  */
@@ -53,10 +50,8 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
     @Autowired
     private ObjectMapper objectMapper;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.ALWAYS)
-            .build();
+    @Autowired
+    private IWorkshopHttpClient workshopHttpClient;
 
     @Override
     public WorkshopDataSourceEnum source() {
@@ -275,18 +270,7 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
 
     private JsonNode getJson(String url) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("User-Agent", "L4D2ModTool")
-                    .header("Accept", "application/json")
-                    .GET()
-                    .build();
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            return readJson(response);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AppException(ResponseCode.IO_ERROR, "请求被中断");
+            return readJson(workshopHttpClient.get(url));
         } catch (AppException e) {
             throw e;
         } catch (Exception e) {
@@ -297,19 +281,7 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
     private JsonNode postJson(String url, Object body) {
         try {
             String payload = objectMapper.writeValueAsString(body);
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "L4D2ModTool")
-                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            return readJson(response);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AppException(ResponseCode.IO_ERROR, "请求被中断");
+            return readJson(workshopHttpClient.postJson(url, payload));
         } catch (AppException e) {
             throw e;
         } catch (Exception e) {
@@ -317,9 +289,10 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
         }
     }
 
-    private JsonNode readJson(HttpResponse<String> response) throws Exception {
+    private JsonNode readJson(IWorkshopHttpClient.Response response) throws Exception {
         if (response.statusCode() != 200) {
-            throw new AppException(ResponseCode.IO_ERROR, "工坊服务返回 HTTP " + response.statusCode() + "，请稍后重试");
+            throw new AppException(ResponseCode.IO_ERROR,
+                    "工坊服务返回 HTTP " + response.statusCode() + "，请稍后重试");
         }
         String body = response.body();
         if (body != null && body.startsWith("\uFEFF")) {

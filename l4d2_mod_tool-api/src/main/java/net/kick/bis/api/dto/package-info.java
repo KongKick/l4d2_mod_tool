@@ -7,7 +7,7 @@
  * 业务分组与所属接口：
  * - 智能体：CreateSessionRequestDTO / CreateSessionResponseDTO / ChatRequestDTO / ChatResponseDTO / AiAgentConfigResponseDTO → /api/v1（AgentServiceController）
  * - Mod 管理：ModInfoResponseDTO / ModDetailResponseDTO / ModChapterDTO / ToggleModRequestDTO / BatchOpsRequestDTO / BatchOpResultDTO / ImportModsRequestDTO / ModImportResultDTO / SetTagsRequestDTO / SetModHiddenRequestDTO / RenameModRequestDTO / ExportZipRequestDTO / ExportZipResultDTO / MoveModsRequestDTO / MoveModsResultDTO / ModLoadOrderResponseDTO / SaveModLoadOrderRequestDTO → /api/v1/mods
- * - 工具配置：ToolConfigResponseDTO / SaveAddonDirRequestDTO → /api/v1/toolConfig
+ * - 工具配置：ToolConfigResponseDTO / SaveAddonDirRequestDTO / SaveWorkshopDataSourceRequestDTO / SaveWorkshopDnsRequestDTO → /api/v1/toolConfig
  * - VPK 工具箱：VpkPackRequestDTO / VpkPackResultDTO / VpkUnpackRequestDTO / VpkUnpackResultDTO → /api/v1/tools/vpk
  * - 喷漆：SprayMakeRequestDTO / SprayPreviewRequestDTO / SprayPreviewDTO / SprayExportResultDTO / SprayInstallResultDTO → /api/v1/tools/spray
  * - 模型面数：ModelStatsResultDTO / ModModelStatsDTO / ModelStatDTO → /api/v1/tools/model-stats
