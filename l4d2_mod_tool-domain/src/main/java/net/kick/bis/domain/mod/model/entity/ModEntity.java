@@ -6,7 +6,7 @@ package net.kick.bis.domain.mod.model.entity;
  * 关键依赖：ModMeta（解析结果值对象）、ModLocationEnum（位置枚举）。
  * 被谁调用：ModManageService 扫描与启停、ModDetailService 组装详情、ProblemScanService / ModelStatsService 读取。
  * 数据来源：addons 目录磁盘扫描 + mod_meta 表缓存。
- * 结构说明：可变实体，但状态只能通过 attachMeta / relocate 语义方法变更；
+ * 结构说明：可变实体，但状态只能通过 attachMeta / attachWorkshopMeta / relocate 语义方法变更；
  *           解析元数据为 null 表示尚未解析，调用方必须通过 accessor 或 isMetaReusable 判断。
  */
 
@@ -14,7 +14,9 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import net.kick.bis.domain.mod.model.valobj.ModIdentity;
 import net.kick.bis.domain.mod.model.valobj.ModMeta;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopMeta;
 import net.kick.bis.types.enums.ModLocationEnum;
+import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
 import java.util.Locale;
@@ -62,6 +64,15 @@ public final class ModEntity {
 
     /** 解析结果；null 表示尚未解析 */
     private ModMeta meta;
+
+    /** 工坊 .meta 元数据；null 表示没有或工坊信息存储关闭 */
+    private WorkshopMeta workshopMeta;
+
+    /** 是否允许 .meta 覆盖标题/作者/描述；信息存储关闭时只读取工坊 ID */
+    private boolean workshopMetaDisplayEnabled;
+
+    /** 是否存在工坊新版本；仅在更新检测开启且远端更新时间晚于本地下载时间时为 true */
+    private boolean workshopHasUpdate;
 
     /** 文件系统身份；null 表示尚未探测（老对象或探测失败） */
     private String fileKey;
@@ -157,6 +168,33 @@ public final class ModEntity {
     }
 
     /**
+     * 挂载工坊 .meta 与更新状态。
+     *
+     * @param meta       工坊元数据；null 时忽略
+     * @param hasUpdate  远端是否比本地下载版本更新
+     */
+    public void attachWorkshopMeta(WorkshopMeta meta, boolean hasUpdate) {
+        if (meta != null) {
+            this.workshopMeta = meta;
+            this.workshopMetaDisplayEnabled = true;
+            this.workshopHasUpdate = hasUpdate;
+        }
+    }
+
+    /**
+     * 只挂载工坊身份（ID），不覆盖 VPK 的标题/作者/描述，也不计算更新标记。
+     *
+     * @param meta 工坊元数据；null 时忽略
+     */
+    public void attachWorkshopIdentity(WorkshopMeta meta) {
+        if (meta != null) {
+            this.workshopMeta = meta;
+            this.workshopMetaDisplayEnabled = false;
+            this.workshopHasUpdate = false;
+        }
+    }
+
+    /**
      * 更新文件位置（启停移动后调用）。
      *
      * @param filePath 新的绝对路径
@@ -210,13 +248,19 @@ public final class ModEntity {
         return meta == null ? List.of() : meta.getSecondaryTags();
     }
 
-    /** addoninfo 标题；未解析为空串 */
+    /** addoninfo 标题；工坊 .meta 有标题时优先，未解析为空串 */
     public String getTitle() {
+        if (workshopMetaDisplayEnabled && workshopMeta != null && StringUtils.isNotBlank(workshopMeta.getTitle())) {
+            return workshopMeta.getTitle();
+        }
         return meta == null ? "" : meta.getTitle();
     }
 
-    /** 作者；未解析为空串 */
+    /** 作者；工坊 .meta 有作者时优先，未解析为空串 */
     public String getAuthor() {
+        if (workshopMetaDisplayEnabled && workshopMeta != null && StringUtils.isNotBlank(workshopMeta.getAuthor())) {
+            return workshopMeta.getAuthor();
+        }
         return meta == null ? "" : meta.getAuthor();
     }
 
@@ -225,9 +269,28 @@ public final class ModEntity {
         return meta == null ? "" : meta.getVersion();
     }
 
-    /** 描述；未解析为空串 */
+    /** 描述；工坊 .meta 有描述时优先，未解析为空串 */
     public String getDescription() {
+        if (workshopMetaDisplayEnabled && workshopMeta != null
+                && StringUtils.isNotBlank(workshopMeta.getDescription())) {
+            return workshopMeta.getDescription();
+        }
         return meta == null ? "" : meta.getDescription();
+    }
+
+    /** 工坊 ID；没有 .meta 时为 null */
+    public String getWorkshopId() {
+        return workshopMeta == null ? null : workshopMeta.getWorkshopId();
+    }
+
+    /** 是否有工坊新版本 */
+    public boolean isWorkshopHasUpdate() {
+        return workshopHasUpdate;
+    }
+
+    /** 工坊远端最后更新时间，RFC3339；未知时为 null */
+    public String getWorkshopTimeUpdated() {
+        return workshopMeta == null ? null : workshopMeta.getTimeUpdated();
     }
 
     /** 解析失败原因；成功或未解析为 null */

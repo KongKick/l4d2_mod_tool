@@ -99,6 +99,10 @@ public abstract class AbstractWorkshopDataSource implements IWorkshopDataSource 
         if (StringUtils.isNotBlank(extras.getDescription()) && group.getMain() != null) {
             group.getMain().setDescription(extras.getDescription());
         }
+        if (extras.getTimeUpdated() != null && group.getMain() != null
+                && group.getMain().getTimeUpdated() == null) {
+            group.getMain().setTimeUpdated(extras.getTimeUpdated());
+        }
 
         List<String> previews = new ArrayList<>();
         if (extras.getPreviews() != null) {

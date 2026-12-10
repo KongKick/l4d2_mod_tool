@@ -62,6 +62,8 @@ public class ModDtoConverter {
                 .author(mod.getAuthor())
                 .version(mod.getVersion())
                 .desc(mod.getDescription())
+                .workshopId(mod.getWorkshopId())
+                .hasUpdate(mod.isWorkshopHasUpdate())
                 .parseError(mod.getParseError())
                 .build();
     }
@@ -116,6 +118,8 @@ public class ModDtoConverter {
         dto.setAuthor(mod.getAuthor());
         dto.setVersion(mod.getVersion());
         dto.setDesc(mod.getDescription());
+        dto.setWorkshopId(mod.getWorkshopId());
+        dto.setHasUpdate(mod.isWorkshopHasUpdate());
         dto.setParseError(mod.getParseError());
 
         VpkDetail vpk = detail.getVpk();
@@ -124,7 +128,11 @@ public class ModDtoConverter {
             return dto;
         }
         dto.setPreviewImage(vpk.getPreviewImage());
-        dto.setWorkshopUrl(vpk.getWorkshopUrl());
+        String workshopUrl = vpk.getWorkshopUrl();
+        if ((workshopUrl == null || workshopUrl.isBlank()) && mod.getWorkshopId() != null) {
+            workshopUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=" + mod.getWorkshopId();
+        }
+        dto.setWorkshopUrl(workshopUrl);
         String campaign = vpk.getCampaign();
         dto.setCampaign(campaign == null || campaign.isBlank() ? null : campaign);
         List<ModChapterDTO> chapters = new ArrayList<>();

@@ -33,6 +33,8 @@ public class WorkshopItem {
     private String description;
     /** 2 = 合集 */
     private int fileType;
+    /** 远端最后更新时间，epoch 秒；未知时为 null */
+    private Long timeUpdated;
     /** 是否拿到可下载直链 */
     private boolean downloadable;
 }

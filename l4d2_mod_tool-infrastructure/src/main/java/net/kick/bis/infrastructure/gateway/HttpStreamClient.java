@@ -11,6 +11,7 @@ package net.kick.bis.infrastructure.gateway;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.network.adapter.port.IHttpStreamClient;
+import net.kick.bis.domain.network.service.INetworkProxyService;
 import net.kick.bis.types.common.Constants;
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.apache.hc.client5.http.DnsResolver;
@@ -22,8 +23,10 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.impl.routing.SystemDefaultRoutePlanner;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.util.Timeout;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.FilterInputStream;
@@ -62,6 +65,9 @@ public class HttpStreamClient implements IHttpStreamClient {
 
     /** 每个优选 IP 一个连接池；生成新 IP 时创建，旧池保留少量，避免频繁切换反复握手 */
     private final Map<String, CloseableHttpClient> clients = new ConcurrentHashMap<>();
+
+    @Autowired
+    private INetworkProxyService networkProxyService;
 
     @Override
     public HttpStreamResponse get(String url, String preferredIp, String rangeHeader,
@@ -158,6 +164,8 @@ public class HttpStreamClient implements IHttpStreamClient {
                         .setMaxConnTotal(32)
                         .setMaxConnPerRoute(16)
                         .build())
+                // 动态 ProxySelector：代理开启时由代理服务器解析目标，优选 IP 仅保留在直连路径
+                .setRoutePlanner(new SystemDefaultRoutePlanner(networkProxyService.proxySelector()))
                 .setDefaultRequestConfig(RequestConfig.custom()
                         .setConnectTimeout(Timeout.ofSeconds(10))
                         .setResponseTimeout(Timeout.ofSeconds(30))

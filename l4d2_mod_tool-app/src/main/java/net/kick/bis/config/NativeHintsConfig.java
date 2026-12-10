@@ -24,6 +24,8 @@ import net.kick.bis.domain.mod.model.valobj.ModelStatsResult;
 import net.kick.bis.domain.mod.model.valobj.ModModelStats;
 import net.kick.bis.domain.network.model.valobj.NetworkAccelerationStatus;
 import net.kick.bis.domain.network.model.valobj.NetworkIpOption;
+import net.kick.bis.domain.network.model.valobj.NetworkProxySettings;
+import net.kick.bis.domain.network.model.valobj.NetworkProxyTestResult;
 import net.kick.bis.domain.recycle.model.valobj.RecycleManifest;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestorePlan;
 import net.kick.bis.domain.recycle.model.valobj.RecycleRestoreResult;
@@ -55,6 +57,9 @@ import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopList;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopListItem;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopMeta;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopTranslationResult;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopUpdateResult;
 
 import net.kick.bis.infrastructure.dao.ProblemScanJsonMigration;
 import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
@@ -100,6 +105,7 @@ import org.springframework.context.annotation.Configuration;
         RecycleManifest.ModPayload.class,
         RecycleManifest.LoadOrderEntry.class,
         RecycleManifest.SnapshotPayload.class,
+        WorkshopMeta.class,
 
         // ===== BeanUtils.copyProperties 的源对象（领域 valobj） =====
         // 数据目录
@@ -116,6 +122,9 @@ import org.springframework.context.annotation.Configuration;
         // 网络加速
         NetworkAccelerationStatus.class,
         NetworkIpOption.class,
+        // 网络代理
+        NetworkProxySettings.class,
+        NetworkProxyTestResult.class,
         // 数据清理
         MaintenanceScanResult.class,
         MaintenanceCleanResult.class,
@@ -157,6 +166,8 @@ import org.springframework.context.annotation.Configuration;
         WorkshopList.class,
         WorkshopDetailView.class,
         WorkshopDetailExtras.class,
+        WorkshopTranslationResult.class,
+        WorkshopUpdateResult.class,
         // 版本检查（Converter 用 BeanUtils 复制领域结果）
         UpdateCheckResult.class,
         UpdateMirror.class,

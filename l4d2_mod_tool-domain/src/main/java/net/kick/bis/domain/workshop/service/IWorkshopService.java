@@ -6,6 +6,7 @@ import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopList;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 创意工坊解析与浏览领域服务：调用第三方工坊镜像 API 完成链接/ID 解析、浏览列表与详情增强。
@@ -61,4 +62,15 @@ public interface IWorkshopService {
      * 副作用：发起 1 次工坊镜像 HTTP 请求
      */
     WorkshopDetailExtras detailExtras(String id);
+
+    /**
+     * 批量查询工坊物品的远端更新时间。
+     *
+     * @param ids 工坊 ID 列表，调用方去重
+     * @return 工坊 ID → 远端最后更新时间（epoch 秒）；查不到或不可用的条目不出现在结果中
+     * @throws IllegalArgumentException ID 列表为空或含非法值
+     * @throws IllegalStateException 上游失败
+     * 副作用：按来源批量调用工坊镜像 HTTP 接口
+     */
+    Map<String, Long> updateTimes(List<String> ids);
 }

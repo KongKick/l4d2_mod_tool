@@ -14,9 +14,14 @@ import net.kick.bis.api.dto.WorkshopDownloadRequestDTO;
 import net.kick.bis.api.dto.WorkshopListDTO;
 import net.kick.bis.api.dto.WorkshopParseRequestDTO;
 import net.kick.bis.api.dto.WorkshopParseResultDTO;
+import net.kick.bis.api.dto.WorkshopTranslateRequestDTO;
+import net.kick.bis.api.dto.WorkshopTranslateResponseDTO;
+import net.kick.bis.api.dto.WorkshopUpdateCheckResponseDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.download.service.IDownloadService;
 import net.kick.bis.domain.workshop.service.IWorkshopService;
+import net.kick.bis.domain.workshop.service.IWorkshopTranslationService;
+import net.kick.bis.domain.workshop.service.IWorkshopUpdateService;
 import net.kick.bis.trigger.http.converter.WorkshopDtoConverter;
 import net.kick.bis.trigger.http.support.AddonDirResolver;
 import org.apache.commons.lang3.StringUtils;
@@ -55,6 +60,12 @@ public class WorkshopController {
 
     @Autowired
     private WorkshopDtoConverter dtoConverter;
+
+    @Autowired
+    private IWorkshopUpdateService workshopUpdateService;
+
+    @Autowired
+    private IWorkshopTranslationService workshopTranslationService;
 
     /**
      * 工坊浏览列表。
@@ -95,6 +106,26 @@ public class WorkshopController {
     }
 
     /**
+     * 翻译工坊标题或描述。
+     *
+     * <p>翻译服务商、源/目标语言全部来自设置页；失败时返回原文（translated=false），
+     * 前端不需要把失败当成接口错误处理。
+     *
+     * @param requestDTO 含 text
+     * @return 翻译结果；text 为空返回 0002
+     * 异常：由全局异常处理器统一转换
+     * 副作用：可能向第三方翻译服务发起 HTTP 请求
+     */
+    @PostMapping("/translate")
+    public Response<WorkshopTranslateResponseDTO> translate(@RequestBody WorkshopTranslateRequestDTO requestDTO) {
+        String text = requestDTO == null ? null : requestDTO.getText();
+        if (StringUtils.isBlank(text)) {
+            return Response.error("0002", "待翻译文本不能为空");
+        }
+        return Response.success(dtoConverter.toTranslateDTO(workshopTranslationService.translate(text)));
+    }
+
+    /**
      * 解析工坊链接/ID（支持多个，逗号/空白分隔）。
      *
      * @param requestDTO 含 input
@@ -111,6 +142,24 @@ public class WorkshopController {
         return Response.success(WorkshopParseResultDTO.builder()
                 .groups(dtoConverter.toGroupDTOList(workshopService.parse(input)))
                 .build());
+    }
+
+    /**
+     * 立即执行一次 Mod 更新检测。
+     *
+     * <p>只标记有更新的 Mod，不自动下载；信息存储或更新检测未开启时返回 checked=false。
+     *
+     * @return 检测结果；未配置 addons 目录、正在检测或上游失败返回 0002
+     * 异常：IllegalStateException 转 0002
+     * 副作用：读取本地 .meta、请求工坊批量接口、回写 .meta 与上次检查时间
+     */
+    @PostMapping("/updates/check")
+    public Response<WorkshopUpdateCheckResponseDTO> checkUpdates() {
+        try {
+            return Response.success(dtoConverter.toUpdateCheckDTO(workshopUpdateService.check()));
+        } catch (IllegalStateException e) {
+            return Response.error("0002", e.getMessage());
+        }
     }
 
     /**

@@ -26,4 +26,6 @@ public class WorkshopDetailExtras {
     private String description;
     /** 作者显示名 */
     private String creator;
+    /** 远端最后更新时间，epoch 秒；未知时为 null */
+    private Long timeUpdated;
 }

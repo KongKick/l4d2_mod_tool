@@ -19,6 +19,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -177,7 +178,28 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
                 .tags(tags)
                 .description(detail.path("description").asText(""))
                 .creator(firstNonBlank(detail.path("author_name").asText(""), detail.path("creator").asText("")))
+                .timeUpdated(parseEpoch(detail.path("time_updated")))
                 .build();
+    }
+
+    /**
+     * 批量查询更新时间：复用 /items 批量接口，响应中的 time_updated 为 epoch 秒。
+     */
+    @Override
+    public Map<String, Long> updateTimes(List<String> ids) {
+        Map<String, Long> result = new HashMap<>();
+        for (int start = 0; start < ids.size(); start += ITEMS_BATCH_SIZE) {
+            List<String> batch = ids.subList(start, Math.min(start + ITEMS_BATCH_SIZE, ids.size()));
+            JsonNode root = postJson(BASE + "/items", Map.of("ids", batch));
+            for (JsonNode item : root.path("items")) {
+                String id = item.path("id").asText("");
+                Long timeUpdated = parseEpoch(item.path("time_updated"));
+                if (StringUtils.isNotBlank(id) && timeUpdated != null) {
+                    result.put(id, timeUpdated);
+                }
+            }
+        }
+        return result;
     }
 
     private List<String> childIds(JsonNode detail, String rootId) {
@@ -231,6 +253,7 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
                 .creator(firstNonBlank(node.path("author_name").asText(""), node.path("creator").asText("")))
                 .description(node.path("description").asText(""))
                 .fileType(collection ? 2 : 0)
+                .timeUpdated(parseEpoch(node.path("time_updated")))
                 .downloadable(!collection && !unavailable && isDownloadableUrl(fileUrl))
                 .build();
     }
@@ -247,6 +270,7 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
                 .creator("")
                 .description("")
                 .fileType(0)
+                .timeUpdated(parseEpoch(node.path("time_updated")))
                 .downloadable(isDownloadableUrl(fileUrl))
                 .build();
     }
@@ -340,6 +364,23 @@ public class ZhrradiantWorkshopDataSource extends AbstractWorkshopDataSource {
             // 文件名只是下载命名的参考，解析失败时交给下载模块回退 .vpk
         }
         return "";
+    }
+
+    /** 解析 epoch 秒；字段缺失或非法返回 null */
+    private Long parseEpoch(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        long value = node.isNumber() ? node.asLong(0) : parseLongText(node.asText(""));
+        return value > 0 ? value : null;
+    }
+
+    private long parseLongText(String value) {
+        try {
+            return Long.parseLong(value == null ? "" : value.trim());
+        } catch (Exception e) {
+            return 0L;
+        }
     }
 
     /**

@@ -26,6 +26,7 @@ import net.kick.bis.domain.download.service.locator.DownloadFileLocator;
 import net.kick.bis.domain.network.adapter.port.IHttpStreamClient;
 import net.kick.bis.domain.network.adapter.port.IHttpStreamClient.HttpStreamResponse;
 import net.kick.bis.domain.network.service.INetworkAccelerationService;
+import net.kick.bis.domain.workshop.service.IWorkshopMetaService;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.DataDirs;
 import net.kick.bis.types.common.FileTypeConstants;
@@ -97,6 +98,10 @@ public class DownloadService implements IDownloadService {
     /** 网络加速服务：任务创建时解析当前优选 IP，重试时也会重新取一次 */
     @Autowired
     private INetworkAccelerationService networkAccelerationService;
+
+    /** 工坊元数据：工坊来源下载完成后异步写 .meta，不影响任务完成状态 */
+    @Autowired
+    private IWorkshopMetaService workshopMetaService;
 
     private final ExecutorService pool = Executors.newFixedThreadPool(DEFAULT_POOL_SIZE, runnable -> {
         Thread thread = new Thread(runnable, "download-worker");
@@ -647,6 +652,8 @@ public class DownloadService implements IDownloadService {
             }
             persist(task);
             publish(task);
+            workshopMetaService.saveFromDownloadAsync(task.source, task.sourceId, task.title,
+                    task.fileUrl, target);
             log.info("下载完成: {} -> {}", task.fileUrl, target);
         } catch (DownloadCancelledException e) {
             deleteQuietly(part);

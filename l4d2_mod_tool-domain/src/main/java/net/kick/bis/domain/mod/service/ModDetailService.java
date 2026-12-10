@@ -17,7 +17,10 @@ import net.kick.bis.domain.vpk.model.valobj.VpkDetail;
 import net.kick.bis.domain.vpk.model.valobj.VpkSummary;
 import net.kick.bis.domain.vpk.service.support.VpkDetailReader;
 import net.kick.bis.domain.vpk.service.support.VpkParser;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopMeta;
+import net.kick.bis.domain.workshop.service.IWorkshopMetaService;
 import net.kick.bis.types.enums.ModLocationEnum;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -30,13 +33,16 @@ import java.nio.file.Paths;
  *
  * <p>职责边界：只做「定位文件 + 解析 VPK」；自定义标签覆盖由 trigger 层 Converter 按标签索引处理，
  * 与列表接口保持同一口径。
- * <p>生命周期：Spring 单例（@Service），依赖为静态工具类，无注入字段。
+ * <p>生命周期：Spring 单例（@Service），依赖 VPK 静态解析工具与工坊 .meta 服务。
  * <p>线程安全：无实例可变状态，可并发处理多个详情请求。
  * <p>可变状态：无。
  */
 @Slf4j
 @Service
 public class ModDetailService implements IModDetailService {
+
+    @Autowired
+    private IWorkshopMetaService workshopMetaService;
 
     @Override
     public ModDetail detail(String addonDir, String fileName) {
@@ -70,7 +76,27 @@ public class ModDetailService implements IModDetailService {
             log.warn("读取 Mod 详情失败: {}", filePath, e);
             mod.attachMeta(ModMeta.parseFailed(mod.getFileSize(), mod.getLastModified(), e.getMessage()));
         }
+        attachWorkshopMeta(mod, filePath);
         return new ModDetail(mod, vpk);
+    }
+
+    /** 详情页同样读取 .meta，保证标题/作者与更新标记和列表一致 */
+    private void attachWorkshopMeta(ModEntity mod, Path filePath) {
+        try {
+            WorkshopMeta meta = workshopMetaService.read(filePath);
+            if (meta == null) {
+                return;
+            }
+            if (!workshopMetaService.isMetaEnabled()) {
+                mod.attachWorkshopIdentity(meta);
+                return;
+            }
+            boolean hasUpdate = workshopMetaService.isUpdateCheckEnabled()
+                    && workshopMetaService.isUpdateAvailable(meta);
+            mod.attachWorkshopMeta(meta, hasUpdate);
+        } catch (Exception e) {
+            log.debug("详情读取工坊 .meta 失败: {}", filePath, e);
+        }
     }
 
     /** 工坊文件名即作品 ID（<id>.vpk）；无法识别时返回 null */

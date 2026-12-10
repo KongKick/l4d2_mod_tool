@@ -11,7 +11,9 @@ package net.kick.bis.domain.update.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.domain.network.service.INetworkProxyService;
 import net.kick.bis.domain.update.adapter.port.IUpdateEventPublisher;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
 import net.kick.bis.domain.update.model.valobj.UpdateMirror;
@@ -96,16 +98,32 @@ public class UpdateService implements IUpdateService {
     @Autowired
     private IUpdateEventPublisher eventPublisher;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(CONNECT_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    @Autowired
+    private INetworkProxyService networkProxyService;
 
-    /** 测速专用客户端：连接与请求都用 3 秒，避免慢镜像拖住整个下拉框 */
-    private final HttpClient probeHttpClient = HttpClient.newBuilder()
-            .connectTimeout(MIRROR_PROBE_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    private HttpClient httpClient;
+
+    private HttpClient probeHttpClient;
+
+    /**
+     * 初始化两个 HttpClient；代理选择器在每次请求时读取当前设置，
+     * 因此用户切换代理后不需要重启后端。
+     * 副作用：创建 JDK HttpClient 实例。
+     */
+    @PostConstruct
+    public void initHttpClients() {
+        httpClient = HttpClient.newBuilder()
+                .connectTimeout(CONNECT_TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .proxy(networkProxyService.proxySelector())
+                .build();
+        // 测速专用客户端：连接与请求都用 3 秒，避免慢镜像拖住整个下拉框
+        probeHttpClient = HttpClient.newBuilder()
+                .connectTimeout(MIRROR_PROBE_TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .proxy(networkProxyService.proxySelector())
+                .build();
+    }
 
     /** 最近一次检查结果；未检查过时为 pending */
     private volatile UpdateCheckResult current = UpdateCheckResult.pending();
@@ -453,7 +471,7 @@ public class UpdateService implements IUpdateService {
             return "无法解析下载地址的域名，请检查网络或代理设置";
         }
         if (e instanceof java.net.ConnectException) {
-            return "连接 GitHub 失败，请检查网络后重试";
+            return "连接 GitHub 失败，请检查网络或代理设置后重试";
         }
         return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }

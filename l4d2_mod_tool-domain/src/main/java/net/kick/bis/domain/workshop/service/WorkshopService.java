@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 创意工坊解析与浏览领域服务门面。
@@ -51,5 +52,13 @@ public class WorkshopService implements IWorkshopService {
     @Override
     public WorkshopDetailExtras detailExtras(String id) {
         return dataSourceFactory.get().detailExtras(id);
+    }
+
+    @Override
+    public Map<String, Long> updateTimes(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new IllegalArgumentException("没有需要检测的工坊 ID");
+        }
+        return dataSourceFactory.get().updateTimes(ids);
     }
 }

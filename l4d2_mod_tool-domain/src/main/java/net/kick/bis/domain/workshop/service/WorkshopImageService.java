@@ -9,10 +9,12 @@ package net.kick.bis.domain.workshop.service;
  * 数据流：图片 URL → 域名/协议校验 → 按来源选择抓取方式 → byte[] + Content-Type。
  */
 
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.network.adapter.port.IHttpStreamClient;
 import net.kick.bis.domain.network.adapter.port.IHttpStreamClient.HttpStreamResponse;
 import net.kick.bis.domain.network.service.INetworkAccelerationService;
+import net.kick.bis.domain.network.service.INetworkProxyService;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopImage;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.enums.ResponseCode;
@@ -25,9 +27,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
@@ -50,6 +55,19 @@ public class WorkshopImageService implements IWorkshopImageService {
 
     /** 单张图片上限：Steam 工坊大图通常远小于该值，防止异常响应占满内存 */
     private static final long MAX_IMAGE_BYTES = 12L * 1024 * 1024;
+
+    /**
+     * 详情预览图请求的 CDN 缩放参数。
+     *
+     * <p>部分作者上传 7200×7200 PNG 作为封面，原图可达 20MB+，直接下载会触发
+     * {@link #MAX_IMAGE_BYTES} 上限；Steam 图片 CDN 支持 imw/imh 参数，先要 1600px
+     * 缩略图即可，既够详情展示，也避免解码大图占内存。
+     */
+    private static final String STEAM_IMAGE_RESIZE_QUERY =
+            "imw=1600&imh=1600&ima=fit&impolicy=Letterbox";
+
+    /** 下载后封面缓存允许读取的上限：原图可能很大，交给 PreviewImageCodec 缩放后再落盘 */
+    private static final long MAX_CACHE_IMAGE_BYTES = 64L * 1024 * 1024;
 
     /** ZHR 图片加速器要求的来源页；不带这个头会 403 */
     private static final String ZHR_IMAGE_REFERER = "https://zhrradiant.com/tools/l4d2-workshop/";
@@ -77,30 +95,60 @@ public class WorkshopImageService implements IWorkshopImageService {
     @Autowired
     private IHttpStreamClient httpStreamClient;
 
-    /** ZHR 直连客户端：不经过 Steam CDN 的优选 IP 连接池 */
-    private final HttpClient zhrHttpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.ALWAYS)
-            .build();
+    @Autowired
+    private INetworkProxyService networkProxyService;
+
+    /** ZHR 直连客户端：不经过 Steam CDN 的优选 IP 连接池，但仍受全局代理控制 */
+    private HttpClient zhrHttpClient;
+
+    /**
+     * 创建 ZHR 图片客户端；代理选择器动态读取当前设置。
+     * 副作用：创建 JDK HttpClient 实例。
+     */
+    @PostConstruct
+    public void initHttpClient() {
+        zhrHttpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.ALWAYS)
+                .proxy(networkProxyService.proxySelector())
+                .build();
+    }
 
     @Override
     public WorkshopImage load(String url) {
+        return load(url, MAX_IMAGE_BYTES);
+    }
+
+    @Override
+    public WorkshopImage loadForCache(String url) {
+        return load(url, MAX_CACHE_IMAGE_BYTES);
+    }
+
+    /**
+     * 读取图片并按调用场景限制响应大小。
+     *
+     * @param url      图片地址
+     * @param maxBytes 本次允许的最大图片字节数
+     * @return 图片二进制与类型
+     */
+    private WorkshopImage load(String url, long maxBytes) {
         URI uri = validate(url);
+        String requestUrl = resizeSteamPreviewUrl(url, uri);
         if (isZhrImageHost(uri.getHost())) {
-            return loadZhrDirect(url);
+            return loadZhrDirect(requestUrl, maxBytes);
         }
 
-        String preferredIp = networkAccelerationService.preferredIpFor(url);
+        String preferredIp = networkAccelerationService.preferredIpFor(requestUrl);
         if (preferredIp != null) {
             try {
-                return loadOnce(url, preferredIp);
+                return loadOnce(requestUrl, preferredIp, maxBytes, url);
             } catch (Exception e) {
                 // 优选 IP 对应的边缘节点不可用/不服务图片时，直接回退系统 DNS，避免整页缩略图全裂
                 log.warn("优选 IP 加载图片失败，回退直连: {} ({})", url, e.getMessage());
             }
         }
         try {
-            return loadOnce(url, null);
+            return loadOnce(requestUrl, null, maxBytes, url);
         } catch (AppException e) {
             throw e;
         } catch (IOException e) {
@@ -112,22 +160,25 @@ public class WorkshopImageService implements IWorkshopImageService {
     /**
      * 按指定 IP（可为空）读取一次 Steam 图片。
      *
-     * @param url         已校验的 Steam 图片地址
+     * @param requestUrl  实际请求地址；可能已追加 CDN 缩放参数
      * @param preferredIp 优选 IP；null 表示系统 DNS 直连
+     * @param maxBytes    本次允许的最大图片字节数
+     * @param originalUrl 原始地址，仅用于日志
      * @return 图片二进制与类型
      * @throws IOException 网络读取失败
      */
-    private WorkshopImage loadOnce(String url, String preferredIp) throws IOException {
-        try (HttpStreamResponse response = httpStreamClient.get(url, preferredIp, null, 30)) {
+    private WorkshopImage loadOnce(String requestUrl, String preferredIp, long maxBytes,
+                                   String originalUrl) throws IOException {
+        try (HttpStreamResponse response = httpStreamClient.get(requestUrl, preferredIp, null, 30)) {
             if (response.statusCode() != 200) {
                 throw new AppException(ResponseCode.IO_ERROR,
                         "图片加载失败：Steam 返回 HTTP " + response.statusCode());
             }
-            if (response.contentLength() > MAX_IMAGE_BYTES) {
-                throw new AppException(ResponseCode.IO_ERROR, "图片超过 12MB，已拒绝加载");
+            if (response.contentLength() > maxBytes) {
+                throw tooLarge(maxBytes);
             }
-            byte[] data = readLimited(response.body());
-            return toWorkshopImage(url, data, response.contentType());
+            byte[] data = readLimited(response.body(), maxBytes);
+            return toWorkshopImage(originalUrl, data, response.contentType());
         }
     }
 
@@ -135,9 +186,10 @@ public class WorkshopImageService implements IWorkshopImageService {
      * ZHR 图片直连转发：补 Referer 和浏览器 UA，不使用优选 IP。
      *
      * @param url 已校验的 ZHR 加速器地址
+     * @param maxBytes 本次允许的最大图片字节数
      * @return 图片二进制与类型
      */
-    private WorkshopImage loadZhrDirect(String url) {
+    private WorkshopImage loadZhrDirect(String url, long maxBytes) {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(30))
@@ -155,10 +207,10 @@ public class WorkshopImageService implements IWorkshopImageService {
                             "图片加载失败：ZHR 返回 HTTP " + response.statusCode());
                 }
                 long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(0);
-                if (contentLength > MAX_IMAGE_BYTES) {
-                    throw new AppException(ResponseCode.IO_ERROR, "图片超过 12MB，已拒绝加载");
+                if (contentLength > maxBytes) {
+                    throw tooLarge(maxBytes);
                 }
-                byte[] data = readLimited(body);
+                byte[] data = readLimited(body, maxBytes);
                 String contentType = response.headers().firstValue("Content-Type").orElse(null);
                 return toWorkshopImage(url, data, contentType);
             }
@@ -170,6 +222,73 @@ public class WorkshopImageService implements IWorkshopImageService {
         } catch (IOException e) {
             log.warn("ZHR 图片加载失败: {} ({})", url, e.getMessage());
             throw new AppException(ResponseCode.IO_ERROR, "图片加载失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 给 Steam 预览图追加 CDN 缩放参数；ZHR 加速器包裹的地址需要改内层 url 参数。
+     *
+     * <p>只处理 images.steamusercontent.com 的预览图，不动 cdn.steamusercontent.com
+     * 的文件下载地址，也不重复追加已有缩放参数。
+     *
+     * @param url 原始图片地址
+     * @param uri 已校验的外层 URI
+     * @return 实际请求地址；无需调整时原样返回
+     */
+    private String resizeSteamPreviewUrl(String url, URI uri) {
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        if (Constants.STEAM_IMAGE_HOST.equals(host)) {
+            return appendSteamResizeQuery(url);
+        }
+        if (!isZhrImageHost(host)) {
+            return url;
+        }
+
+        String rawQuery = uri.getRawQuery();
+        if (StringUtils.isBlank(rawQuery)) {
+            return url;
+        }
+        String[] parts = rawQuery.split("&");
+        boolean changed = false;
+        for (int i = 0; i < parts.length; i++) {
+            int separator = parts[i].indexOf('=');
+            if (separator <= 0 || !"url".equals(parts[i].substring(0, separator))) {
+                continue;
+            }
+            try {
+                String inner = URLDecoder.decode(parts[i].substring(separator + 1), StandardCharsets.UTF_8);
+                String resized = appendSteamResizeQuery(inner);
+                if (!resized.equals(inner)) {
+                    parts[i] = "url=" + URLEncoder.encode(resized, StandardCharsets.UTF_8);
+                    changed = true;
+                }
+            } catch (IllegalArgumentException e) {
+                log.debug("ZHR 图片地址解码失败: {}", url);
+            }
+        }
+        if (!changed) {
+            return url;
+        }
+        return uri.getScheme() + "://" + uri.getRawAuthority() + uri.getRawPath()
+                + "?" + String.join("&", parts);
+    }
+
+    /** 仅对 Steam 预览图追加缩放参数，已有 imw 参数时保持原样 */
+    private String appendSteamResizeQuery(String url) {
+        if (StringUtils.isBlank(url)) {
+            return url;
+        }
+        try {
+            URI uri = URI.create(url);
+            if (uri.getHost() == null
+                    || !Constants.STEAM_IMAGE_HOST.equalsIgnoreCase(uri.getHost())
+                    || (uri.getRawQuery() != null
+                    && uri.getRawQuery().toLowerCase(Locale.ROOT).contains("imw="))) {
+                return url;
+            }
+            return url + (url.contains("?") ? "&" : "?") + STEAM_IMAGE_RESIZE_QUERY;
+        } catch (IllegalArgumentException e) {
+            return url;
         }
     }
 
@@ -291,19 +410,25 @@ public class WorkshopImageService implements IWorkshopImageService {
     }
 
     /** 读取响应体并做硬上限保护；超过上限立即中止 */
-    private byte[] readLimited(InputStream input) throws IOException {
+    private byte[] readLimited(InputStream input, long maxBytes) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[16 * 1024];
         long total = 0;
         int read;
         while ((read = input.read(buffer)) != -1) {
             total += read;
-            if (total > MAX_IMAGE_BYTES) {
-                throw new AppException(ResponseCode.IO_ERROR, "图片超过 12MB，已拒绝加载");
+            if (total > maxBytes) {
+                throw tooLarge(maxBytes);
             }
             output.write(buffer, 0, read);
         }
         return output.toByteArray();
+    }
+
+    /** 统一的图片超限异常文案；缓存入口允许更大，提示按实际上限生成 */
+    private AppException tooLarge(long maxBytes) {
+        return new AppException(ResponseCode.IO_ERROR,
+                "图片超过 " + (maxBytes / 1024 / 1024) + "MB，已拒绝加载");
     }
 
     private boolean isZhrImageHost(String host) {

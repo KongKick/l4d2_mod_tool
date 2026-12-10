@@ -19,7 +19,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,8 +31,8 @@ import java.util.Set;
  *
  * <p>预览图优先级：同名伴随图片（xxx.vpk -> xxx.jpg/png/gif）> VPK 内置 addonimage.jpg >
  * 常见预览图目录（加载画面/地图菜单/总览图）> VPK 根目录图片。
- * 只接受通过文件头校验的 JPEG/PNG/GIF，单张上限 {@value #MAX_IMAGE_BYTES} 字节，
- * 避免把 VTF 等非网页可显示的纹理或超大图塞进 JSON。
+ * 只接受通过文件头校验的 JPEG/PNG/GIF；超过 {@link PreviewImageCodec#MAX_DATA_URL_BYTES}
+ * 的图片会缩放并转成 JPEG，避免把 VTF 等非网页可显示的纹理或超大图塞进 JSON。
  *
  * <p>地图信息只解析 missions/*.txt 中的标准 mission 块：战役标题取 title/DisplayTitle，
  * 章节取带 Map 字段的子块，模式取 Modes 字段（逗号分隔的原始值）。
@@ -44,9 +43,6 @@ import java.util.Set;
  */
 @Slf4j
 public final class VpkDetailReader {
-
-    /** 预览图原始字节上限：详情接口直接返回 base64，过大的图会让响应体膨胀 */
-    private static final long MAX_IMAGE_BYTES = 8L * 1024 * 1024;
 
     /** mission 文本上限：正常 mission 文件只有几 KB，超过视为异常内容直接跳过 */
     private static final long MAX_MISSION_BYTES = 4L * 1024 * 1024;
@@ -112,10 +108,10 @@ public final class VpkDetailReader {
             }
             try {
                 long size = Files.size(candidate);
-                if (size <= 0 || size > MAX_IMAGE_BYTES) {
+                if (size <= 0 || size > PreviewImageCodec.MAX_SOURCE_BYTES) {
                     continue;
                 }
-                String dataUrl = toDataUrl(Files.readAllBytes(candidate));
+                String dataUrl = PreviewImageCodec.toDataUrl(Files.readAllBytes(candidate));
                 if (dataUrl != null) {
                     return dataUrl;
                 }
@@ -170,14 +166,14 @@ public final class VpkDetailReader {
         return null;
     }
 
-    /** 读取单个图片条目并编码；条目不存在、为空、超过上限或格式不支持时返回 null */
+    /** 读取单个图片条目并编码；条目不存在、为空、超过源文件上限或格式不支持时返回 null */
     private static String readImageEntry(VpkArchive archive, VpkArchive.Entry entry) {
-        if (entry == null || entry.length() <= 0 || entry.length() > MAX_IMAGE_BYTES) {
+        if (entry == null || entry.length() <= 0 || entry.length() > PreviewImageCodec.MAX_SOURCE_BYTES) {
             return null;
         }
         try {
             byte[] data = archive.read(entry);
-            return data == null ? null : toDataUrl(data);
+            return data == null ? null : PreviewImageCodec.toDataUrl(data);
         } catch (IOException e) {
             log.debug("读取 VPK 预览图失败: {}", entry.path(), e);
             return null;
@@ -324,48 +320,6 @@ public final class VpkDetailReader {
             }
         }
         return false;
-    }
-
-    /**
-     * 图片字节 -> data URL。
-     *
-     * @param data 图片原始字节
-     * @return data URL；空数据、超过上限或非 JPEG/PNG/GIF 时返回 null
-     */
-    private static String toDataUrl(byte[] data) {
-        if (data == null || data.length == 0 || data.length > MAX_IMAGE_BYTES) {
-            return null;
-        }
-        String mime = detectMime(data);
-        if (mime == null) {
-            return null;
-        }
-        return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(data);
-    }
-
-    /** 按文件头判断图片类型；只放行浏览器可直接渲染的 JPEG/PNG/GIF */
-    private static String detectMime(byte[] data) {
-        if (data.length >= 3
-                && (data[0] & 0xFF) == 0xFF
-                && (data[1] & 0xFF) == 0xD8
-                && (data[2] & 0xFF) == 0xFF) {
-            return "image/jpeg";
-        }
-        if (data.length >= 8
-                && (data[0] & 0xFF) == 0x89
-                && (data[1] & 0xFF) == 0x50
-                && (data[2] & 0xFF) == 0x4E
-                && (data[3] & 0xFF) == 0x47) {
-            return "image/png";
-        }
-        if (data.length >= 4
-                && data[0] == 'G'
-                && data[1] == 'I'
-                && data[2] == 'F'
-                && data[3] == '8') {
-            return "image/gif";
-        }
-        return null;
     }
 
     private static String valueOf(KeyValuesParser.Node node) {

@@ -10,6 +10,15 @@ public interface IConfigStore {
     /** app_config 表中回收站自动清理保留天数的键名（0 表示永不清理） */
     String KEY_RECYCLE_RETENTION_DAYS = "recycle_retention_days";
 
+    /** app_config 表中全局 HTTP 代理总开关的键名（true / false） */
+    String KEY_NETWORK_PROXY_ENABLED = "network_proxy_enabled";
+
+    /** app_config 表中 HTTP 代理主机的键名 */
+    String KEY_NETWORK_PROXY_HOST = "network_proxy_host";
+
+    /** app_config 表中 HTTP 代理端口的键名 */
+    String KEY_NETWORK_PROXY_PORT = "network_proxy_port";
+
     /** app_config 表中 Steam CDN 优选 IP 总开关的键名（true / false） */
     String KEY_WORKSHOP_IP_ENABLED = "workshop_ip_enabled";
 
@@ -27,6 +36,36 @@ public interface IConfigStore {
 
     /** app_config 表中自定义工坊 DNS 地址的键名 */
     String KEY_WORKSHOP_DNS_CUSTOM_ADDRESS = "workshop_dns_custom_address";
+
+    /** app_config 表中工坊信息存储总开关的键名（true / false） */
+    String KEY_WORKSHOP_META_ENABLED = "workshop_meta_enabled";
+
+    /** app_config 表中 Mod 更新检测总开关的键名（true / false） */
+    String KEY_WORKSHOP_UPDATE_CHECK_ENABLED = "workshop_update_check_enabled";
+
+    /** app_config 表中上次成功更新检测时间的键名（epoch 毫秒） */
+    String KEY_WORKSHOP_LAST_UPDATE_CHECK = "workshop_last_update_check";
+
+    /** app_config 表中工坊翻译总开关的键名（true / false） */
+    String KEY_WORKSHOP_TRANSLATE_ENABLED = "workshop_translate_enabled";
+
+    /** app_config 表中工坊翻译服务商的键名（microsoft / yandex / custom） */
+    String KEY_WORKSHOP_TRANSLATE_PROVIDER = "workshop_translate_provider";
+
+    /** app_config 表中工坊翻译源语言的键名（auto 或语言值） */
+    String KEY_WORKSHOP_TRANSLATE_SOURCE_LANG = "workshop_translate_source_lang";
+
+    /** app_config 表中工坊翻译目标语言的键名（语言值，不能为 auto） */
+    String KEY_WORKSHOP_TRANSLATE_TARGET_LANG = "workshop_translate_target_lang";
+
+    /** app_config 表中自定义 AI 翻译 Base URL 的键名 */
+    String KEY_WORKSHOP_TRANSLATE_CUSTOM_BASE_URL = "workshop_translate_custom_base_url";
+
+    /** app_config 表中自定义 AI 翻译 API Key 的键名 */
+    String KEY_WORKSHOP_TRANSLATE_CUSTOM_API_KEY = "workshop_translate_custom_api_key";
+
+    /** app_config 表中自定义 AI 翻译模型 ID 的键名 */
+    String KEY_WORKSHOP_TRANSLATE_CUSTOM_MODEL_ID = "workshop_translate_custom_model_id";
 
     /**
      * 读取当前配置。

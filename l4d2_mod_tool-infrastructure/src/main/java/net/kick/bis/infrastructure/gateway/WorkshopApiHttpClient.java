@@ -10,7 +10,9 @@ package net.kick.bis.infrastructure.gateway;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.cfgStore.service.IConfigStore;
+import net.kick.bis.domain.network.model.valobj.NetworkProxySettings;
 import net.kick.bis.domain.network.model.valobj.WorkshopDnsSettings;
+import net.kick.bis.domain.network.service.INetworkProxyService;
 import net.kick.bis.domain.workshop.adapter.port.IWorkshopHttpClient;
 import net.kick.bis.types.enums.WorkshopDnsModeEnum;
 import org.apache.hc.client5.http.DnsResolver;
@@ -24,6 +26,7 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.impl.routing.SystemDefaultRoutePlanner;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
@@ -59,6 +62,9 @@ public class WorkshopApiHttpClient implements IWorkshopHttpClient {
 
     @Autowired
     private IConfigStore configStore;
+
+    @Autowired
+    private INetworkProxyService networkProxyService;
 
     private final Object lock = new Object();
 
@@ -109,7 +115,10 @@ public class WorkshopApiHttpClient implements IWorkshopHttpClient {
             settings = new WorkshopDnsSettings(WorkshopDnsModeEnum.SYSTEM, "");
         }
         String server = settings.resolveServer();
-        String key = settings.mode().getValue() + "|" + server;
+        NetworkProxySettings proxy = networkProxyService.settings();
+        // 代理开启时目标域名由代理解析，客户端侧自定义 DNS 不再参与，避免解析代理主机时误用公共 DNS
+        String resolverServer = proxy.isEnabled() ? "" : server;
+        String key = settings.mode().getValue() + "|" + server + "|" + proxy.cacheKey();
 
         ClientHolder current = holder;
         if (current != null && current.key().equals(key)) {
@@ -120,14 +129,15 @@ public class WorkshopApiHttpClient implements IWorkshopHttpClient {
             if (current != null && current.key().equals(key)) {
                 return current;
             }
-            ClientHolder next = build(key, server);
+            ClientHolder next = build(key, resolverServer);
             holder = next;
             if (current != null) {
                 // 只关闭空闲连接，在途请求继续用旧连接完成
                 current.manager().closeIdle(TimeValue.ofMilliseconds(0));
             }
-            log.info("工坊 DNS 客户端已切换: {} ({})", settings.mode().getValue(),
-                    server.isBlank() ? "系统 DNS" : server);
+            log.info("工坊网络客户端已切换: DNS={} ({})，代理={}",
+                    settings.mode().getValue(), server.isBlank() ? "系统 DNS" : server,
+                    proxy.isEnabled() ? proxy.getHost() + ":" + proxy.getPort() : "关闭");
             return next;
         }
     }
@@ -156,6 +166,8 @@ public class WorkshopApiHttpClient implements IWorkshopHttpClient {
                 .build();
         CloseableHttpClient client = HttpClients.custom()
                 .setConnectionManager(manager)
+                // 动态 ProxySelector：代理开关或地址变化后，新请求自动走新路径
+                .setRoutePlanner(new SystemDefaultRoutePlanner(networkProxyService.proxySelector()))
                 .setDefaultRequestConfig(RequestConfig.custom()
                         .setConnectTimeout(Timeout.ofSeconds(CONNECT_TIMEOUT_SECONDS))
                         .setResponseTimeout(Timeout.ofSeconds(RESPONSE_TIMEOUT_SECONDS))

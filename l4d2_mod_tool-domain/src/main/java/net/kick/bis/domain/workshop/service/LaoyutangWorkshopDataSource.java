@@ -19,8 +19,10 @@ import org.springframework.stereotype.Component;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -200,7 +202,31 @@ public class LaoyutangWorkshopDataSource extends AbstractWorkshopDataSource {
                 .tags(tags)
                 .description(detail.path("description").asText(""))
                 .creator(detail.path("creator").asText(""))
+                .timeUpdated(parseEpoch(detail.path("time_updated")))
                 .build();
+    }
+
+    /**
+     * 批量查询更新时间：使用老唐 /updates?ids=a,b,c 接口，响应只含 ID、result 与 time_updated。
+     */
+    @Override
+    public Map<String, Long> updateTimes(List<String> ids) {
+        Map<String, Long> result = new HashMap<>();
+        for (int start = 0; start < ids.size(); start += BATCH_SIZE) {
+            List<String> batch = ids.subList(start, Math.min(start + BATCH_SIZE, ids.size()));
+            JsonNode root = getJson(BASE + "/updates?ids=" + encode(String.join(",", batch)));
+            for (JsonNode item : root.path("items")) {
+                if (item.path("result").asInt(0) != 1) {
+                    continue;
+                }
+                String id = item.path("publishedfileid").asText("");
+                Long timeUpdated = parseEpoch(item.path("time_updated"));
+                if (StringUtils.isNotBlank(id) && timeUpdated != null) {
+                    result.put(id, timeUpdated);
+                }
+            }
+        }
+        return result;
     }
 
     private JsonNode getJson(String url) {
@@ -271,8 +297,18 @@ public class LaoyutangWorkshopDataSource extends AbstractWorkshopDataSource {
                 .creator(node.path("creator").asText(""))
                 .description(node.path("file_description").asText(""))
                 .fileType(node.path("file_type").asInt(0))
+                .timeUpdated(parseEpoch(node.path("time_updated")))
                 .downloadable(downloadable)
                 .build();
+    }
+
+    /** 解析 epoch 秒；字段缺失或非法返回 null */
+    private Long parseEpoch(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        long value = node.isNumber() ? node.asLong(0) : parseLong(node.asText(""));
+        return value > 0 ? value : null;
     }
 
     private long parseLong(String value) {

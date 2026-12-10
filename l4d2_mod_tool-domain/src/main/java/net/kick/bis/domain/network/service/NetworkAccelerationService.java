@@ -120,6 +120,9 @@ public class NetworkAccelerationService implements INetworkAccelerationService {
     private IHttpStreamClient httpStreamClient;
 
     @Autowired
+    private INetworkProxyService networkProxyService;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     /** IP 池请求必须直连，不能使用优选 IP，否则首次启动会形成循环依赖 */
@@ -181,6 +184,10 @@ public class NetworkAccelerationService implements INetworkAccelerationService {
         scheduler.schedule(() -> {
             // 数据库初始化可能晚于本 Bean 的 @PostConstruct，就绪后再读一次，避免默认值覆盖持久化设置
             loadSettings();
+            if (networkProxyService.settings().isEnabled()) {
+                // 代理开启时目标域名由代理解析，优选 IP 不参与连接，也不再拉取 IP 池
+                return;
+            }
             if (enabled && mode == NetworkAccelerationModeEnum.AUTO) {
                 // 设置页可能在延迟任务之前已经通过 status() 触发优选，避免重复重启
                 if (!selecting && current == null && lastError == null) {
@@ -211,6 +218,9 @@ public class NetworkAccelerationService implements INetworkAccelerationService {
 
     /** 自动模式尚未选出 IP 且没有正在跑的任务时，补一次优选任务 */
     private void ensureAutoSelectionStarted() {
+        if (networkProxyService.settings().isEnabled()) {
+            return;
+        }
         if (enabled && mode == NetworkAccelerationModeEnum.AUTO
                 && current == null && !selecting && lastError == null) {
             startSelection();
@@ -249,6 +259,11 @@ public class NetworkAccelerationService implements INetworkAccelerationService {
         // 任何设置变化都让正在跑的旧优选失效
         generation.incrementAndGet();
 
+        if (networkProxyService.settings().isEnabled()) {
+            selecting = false;
+            lastError = null;
+            return status();
+        }
         if (!enabled) {
             selecting = false;
             lastError = null;
@@ -273,6 +288,9 @@ public class NetworkAccelerationService implements INetworkAccelerationService {
 
     @Override
     public NetworkAccelerationStatus refresh() {
+        if (networkProxyService.settings().isEnabled()) {
+            throw new IllegalStateException("代理开启时优选 IP 不生效");
+        }
         if (!enabled) {
             throw new IllegalStateException("请先开启优选 IP 加速");
         }
@@ -285,7 +303,9 @@ public class NetworkAccelerationService implements INetworkAccelerationService {
 
     @Override
     public String preferredIpFor(String url) {
-        if (!enabled || current == null || StringUtils.isBlank(current.getIp())) {
+        // 代理开启时由代理服务器解析目标域名，优选 IP 不再参与连接，避免“先连代理又改写目标 IP”的冲突
+        if (networkProxyService.settings().isEnabled()
+                || !enabled || current == null || StringUtils.isBlank(current.getIp())) {
             return null;
         }
         try {

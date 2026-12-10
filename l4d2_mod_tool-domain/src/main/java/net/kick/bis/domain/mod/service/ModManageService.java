@@ -28,8 +28,11 @@ import net.kick.bis.domain.mod.model.valobj.ModRenameNotice;
 import net.kick.bis.domain.tagIndexStore.service.ITagIndexStore;
 import net.kick.bis.domain.vpk.model.valobj.VpkSummary;
 import net.kick.bis.domain.vpk.service.support.VpkParser;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopMeta;
+import net.kick.bis.domain.workshop.service.IWorkshopMetaService;
 import net.kick.bis.types.common.FileTypeConstants;
 import net.kick.bis.types.enums.BatchOpStatusEnum;
+import net.kick.bis.types.enums.DownloadSourceEnum;
 import net.kick.bis.types.enums.ModLocationEnum;
 import net.kick.bis.types.enums.ModSortEnum;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -89,6 +92,9 @@ public class ModManageService implements IModManageService {
     @Autowired
     private IModLoadOrderService modLoadOrderService;
 
+    @Autowired
+    private IWorkshopMetaService workshopMetaService;
+
     // TODO(重构): 启停规则（root/disabled/workshop 语义）与文件系统操作（Files.move、伴随文件搬运）耦合在本类，
     // 建议抽出 ModFileStorage 端口，让领域规则与磁盘布局解耦，同时便于替换实现与单元测试。
 
@@ -137,6 +143,7 @@ public class ModManageService implements IModManageService {
         // 先按文件身份对齐历史记录，处理「外部改名」导致的标签丢失
         syncIdentities(raw);
         List<ModEntity> result = fillMetaFromCache(raw);
+        attachWorkshopMeta(result);
         cleanupStaleMeta(result);
         sortMods(addonDir, result, sort, ascending);
         return result;
@@ -271,6 +278,37 @@ public class ModManageService implements IModManageService {
             result.add(entity);
         }
         return result;
+    }
+
+    /**
+     * 挂载工坊 .meta：只读取与 VPK 同名的伴随文件，不发起任何网络请求。
+     *
+     * <p>信息存储关闭时不覆盖 VPK 的标题/作者/描述，也不计算更新标记；
+     * 已存在的 .meta 不会删除，重新开启后下一轮扫描即可恢复展示。
+     */
+    private void attachWorkshopMeta(List<ModEntity> mods) {
+        if (mods.isEmpty()) {
+            return;
+        }
+        boolean displayEnabled = workshopMetaService.isMetaEnabled();
+        boolean updateCheckEnabled = displayEnabled && workshopMetaService.isUpdateCheckEnabled();
+        for (ModEntity mod : mods) {
+            try {
+                WorkshopMeta meta = workshopMetaService.read(Paths.get(mod.getFilePath()));
+                if (meta == null) {
+                    continue;
+                }
+                if (!displayEnabled) {
+                    // 信息存储关闭：不覆盖标题/作者/描述，但工坊 ID 仍用于链接与识别
+                    mod.attachWorkshopIdentity(meta);
+                    continue;
+                }
+                boolean hasUpdate = updateCheckEnabled && workshopMetaService.isUpdateAvailable(meta);
+                mod.attachWorkshopMeta(meta, hasUpdate);
+            } catch (Exception e) {
+                log.debug("读取工坊 .meta 失败: {}", mod.getFilePath(), e);
+            }
+        }
     }
 
     /**
@@ -409,7 +447,28 @@ public class ModManageService implements IModManageService {
         ModEntity entity = toEntity(root, target, ModLocationEnum.ROOT);
         // 内容未变，缓存仍有效；fillMetaFromCache 会顺带把 mod_meta 里的路径刷到新位置
         fillMetaFromCache(List.of(entity));
+        // 原项目在「工坊转移到根目录」时也会补写 .meta；工坊文件名即作品 ID
+        String workshopId = workshopIdFromFileName(fileName);
+        if (workshopId != null) {
+            workshopMetaService.saveFromDownloadAsync(DownloadSourceEnum.WORKSHOP, workshopId,
+                    entity.getTitle(), null, target);
+        }
         return entity;
+    }
+
+    /** 工坊文件名即作品 ID（<id>.vpk）；不是纯数字时返回 null */
+    private static String workshopIdFromFileName(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        String id = dot > 0 ? fileName.substring(0, dot) : fileName;
+        if (id.isEmpty() || id.length() > 20) {
+            return null;
+        }
+        for (int i = 0; i < id.length(); i++) {
+            if (!Character.isDigit(id.charAt(i))) {
+                return null;
+            }
+        }
+        return id;
     }
 
     /**
@@ -472,6 +531,7 @@ public class ModManageService implements IModManageService {
         }
         // 文件内容未变，缓存仍可复用；新文件名首次未命中时会重新解析
         fillMetaFromCache(List.of(entity));
+        attachWorkshopMeta(List.of(entity));
         return entity;
     }
 

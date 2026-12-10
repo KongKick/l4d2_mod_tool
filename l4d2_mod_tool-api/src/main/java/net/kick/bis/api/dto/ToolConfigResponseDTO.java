@@ -30,6 +30,15 @@ public class ToolConfigResponseDTO implements Serializable {
     /** 回收站自动清理保留天数：0 表示永不自动清理 */
     private Integer recycleRetentionDays;
 
+    /** 是否开启全局 HTTP 代理 */
+    private Boolean networkProxyEnabled;
+
+    /** HTTP 代理主机 */
+    private String networkProxyHost;
+
+    /** HTTP 代理端口 */
+    private Integer networkProxyPort;
+
     /** 是否开启 Steam CDN 优选 IP 加速 */
     private Boolean workshopIpEnabled;
 
@@ -47,4 +56,34 @@ public class ToolConfigResponseDTO implements Serializable {
 
     /** 自定义工坊 DNS 地址；仅 custom 模式使用 */
     private String workshopDnsCustomAddress;
+
+    /** 是否开启工坊信息存储：下载工坊 Mod 时在 VPK 旁写 .meta 元数据 */
+    private Boolean workshopMetaEnabled;
+
+    /** 是否开启 Mod 更新检测：按 24 小时周期检查带 .meta 的工坊 Mod */
+    private Boolean workshopUpdateCheckEnabled;
+
+    /** 上次成功完成更新检测的时间，epoch 毫秒；null 表示从未检查 */
+    private Long workshopLastUpdateCheck;
+
+    /** 是否开启工坊翻译：打开工坊详情时自动翻译标题与描述 */
+    private Boolean workshopTranslateEnabled;
+
+    /** 工坊翻译服务商：microsoft / yandex / custom */
+    private String workshopTranslateProvider;
+
+    /** 源语言：auto 表示自动检测 */
+    private String workshopTranslateSourceLang;
+
+    /** 目标语言 */
+    private String workshopTranslateTargetLang;
+
+    /** 自定义 AI 翻译 Base URL */
+    private String workshopTranslateCustomBaseUrl;
+
+    /** 自定义 AI 翻译模型 ID */
+    private String workshopTranslateCustomModelId;
+
+    /** 是否已保存自定义 AI API Key；只返回布尔值，不返回 Key 本身 */
+    private Boolean workshopTranslateCustomApiKeySet;
 }

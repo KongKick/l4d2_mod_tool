@@ -4,6 +4,9 @@ import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.types.enums.WorkshopDataSourceEnum;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * 单个创意工坊数据源的领域接口。
  *
@@ -42,4 +45,14 @@ public interface IWorkshopDataSource extends IWorkshopService {
      * 副作用：发起数据源 HTTP 请求
      */
     WorkshopDetailExtras detailExtras(String id);
+
+    /**
+     * 批量查询当前来源的远端更新时间。
+     *
+     * @param ids 工坊 ID 列表
+     * @return 工坊 ID → epoch 秒；不可用或已下架的条目不出现在结果中
+     * @throws IllegalStateException 上游失败
+     * 副作用：发起数据源 HTTP 请求（按来源批量上限分批）
+     */
+    Map<String, Long> updateTimes(List<String> ids);
 }

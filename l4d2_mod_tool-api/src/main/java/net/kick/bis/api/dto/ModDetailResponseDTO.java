@@ -87,6 +87,12 @@ public class ModDetailResponseDTO implements Serializable {
     /** 创意工坊页面链接（addonURL0 或按工坊文件名推导）；没有时为 null */
     private String workshopUrl;
 
+    /** 工坊 ID；没有 .meta 时为 null */
+    private String workshopId;
+
+    /** 是否有工坊新版本；仅在更新检测开启且远端更新时间更晚时为 true */
+    private Boolean hasUpdate;
+
     /** VPK 解析失败原因；解析成功或未解析时为 null */
     private String parseError;
 }

@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.jooq.JooqAutoConfiguration;
 import org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration;
 import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.io.IOException;
 
@@ -20,6 +21,7 @@ import java.io.IOException;
  * 应用启动入口，负责开启 Spring Boot 容器并排除未使用的自动装配。
  */
 @MapperScan(basePackages = "net.kick.bis.infrastructure.dao.mapper", sqlSessionFactoryRef = "sqlSessionFactory")
+@EnableScheduling
 @SpringBootApplication(exclude = {
         // 未使用 jOOQ 与 Spring SQL 初始化（建表由 DatabaseInitializer 负责）；
         // 不排除时 AOT 会为 JooqDependsOnDatabaseInitializationDetector 生成反射配置，native 编译因缺 jOOQ 失败

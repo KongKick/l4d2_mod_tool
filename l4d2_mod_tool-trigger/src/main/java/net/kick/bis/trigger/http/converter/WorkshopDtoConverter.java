@@ -6,12 +6,16 @@ import net.kick.bis.api.dto.WorkshopGroupDTO;
 import net.kick.bis.api.dto.WorkshopItemDTO;
 import net.kick.bis.api.dto.WorkshopListDTO;
 import net.kick.bis.api.dto.WorkshopListItemDTO;
+import net.kick.bis.api.dto.WorkshopTranslateResponseDTO;
+import net.kick.bis.api.dto.WorkshopUpdateCheckResponseDTO;
 import net.kick.bis.domain.download.model.valobj.DownloadRequest;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopItem;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopList;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopListItem;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopTranslationResult;
+import net.kick.bis.domain.workshop.model.valobj.WorkshopUpdateResult;
 import net.kick.bis.types.enums.DownloadSourceEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
@@ -30,6 +34,26 @@ import java.util.List;
 public class WorkshopDtoConverter {
 
     // ==================== domain → DTO ====================
+
+    /** 更新检测结果：字段一一对应 */
+    public WorkshopUpdateCheckResponseDTO toUpdateCheckDTO(WorkshopUpdateResult result) {
+        if (result == null) {
+            return null;
+        }
+        WorkshopUpdateCheckResponseDTO dto = new WorkshopUpdateCheckResponseDTO();
+        BeanUtils.copyProperties(result, dto);
+        return dto;
+    }
+
+    /** 工坊翻译结果：字段一一对应；失败时 text 已经是原文 */
+    public WorkshopTranslateResponseDTO toTranslateDTO(WorkshopTranslationResult result) {
+        if (result == null) {
+            return null;
+        }
+        WorkshopTranslateResponseDTO dto = new WorkshopTranslateResponseDTO();
+        BeanUtils.copyProperties(result, dto);
+        return dto;
+    }
 
     /** 工坊条目；null 入参返回 null */
     public WorkshopItemDTO toItemDTO(WorkshopItem item) {

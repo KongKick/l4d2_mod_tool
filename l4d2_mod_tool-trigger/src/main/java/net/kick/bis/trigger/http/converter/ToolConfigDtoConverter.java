@@ -2,6 +2,7 @@ package net.kick.bis.trigger.http.converter;
 
 import net.kick.bis.api.dto.ToolConfigResponseDTO;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,9 @@ public class ToolConfigDtoConverter {
         }
         ToolConfigResponseDTO dto = new ToolConfigResponseDTO();
         BeanUtils.copyProperties(config, dto);
+        // API Key 只回传“是否已设置”，不回传明文
+        dto.setWorkshopTranslateCustomApiKeySet(
+                StringUtils.isNotBlank(config.getWorkshopTranslateCustomApiKey()));
         return dto;
     }
 }
