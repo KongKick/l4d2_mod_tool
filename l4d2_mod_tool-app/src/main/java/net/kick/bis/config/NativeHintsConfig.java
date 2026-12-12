@@ -9,6 +9,7 @@ package net.kick.bis.config;
 
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
+import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
 import net.kick.bis.domain.conflict.model.valobj.ConflictGroup;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
 import net.kick.bis.domain.conflict.model.valobj.ConflictVpk;
@@ -86,6 +87,7 @@ import org.springframework.context.annotation.Configuration;
 @RegisterReflectionForBinding({
         // ===== Jackson 持久化 / 旧 JSON 迁移 =====
         Config.class,
+        GameDirHistoryEntry.class,
         TagEntry.class,
         ServerStorage.class,
         SavedServer.class,

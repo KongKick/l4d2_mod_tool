@@ -2,7 +2,8 @@ package net.kick.bis.api.dto;
 
 /*
  * 层次：API 契约层（l4d2_mod_tool-api）—— 响应 DTO。
- * 职责：承载“读取本地工具配置”接口的响应数据，对应 GET /api/v1/toolConfig 的 Response.data。
+ * 职责：承载“读取本地工具配置”接口的响应数据，对应 GET /api/v1/toolConfig 的 Response.data，
+ *       包含游戏目录、游戏目录历史与其他工具设置。
  * 使用方：trigger 层 ToolConfigController#getConfig（读取 ToolConfigStore 当前配置）。
  */
 
@@ -12,6 +13,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * 本地工具配置响应
@@ -24,8 +26,26 @@ public class ToolConfigResponseDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    /** L4D2 addons 目录 */
+    /** L4D2 游戏根目录（包含 left4dead2 文件夹） */
+    private String gameDir;
+
+    /** L4D2 addons 目录（由游戏根目录派生） */
     private String addonDir;
+
+    /** 当前启动程序路径（自定义 .exe / .bat 优先，否则由游戏根目录派生） */
+    private String gameExe;
+
+    /** 当前是否使用用户自定义启动程序 */
+    private Boolean gameExeCustom;
+
+    /** 当前启动程序是否真实存在；用于启动页展示状态 */
+    private Boolean gameExeExists;
+
+    /** 最近选择的游戏根目录，最新的在前；最多 20 条 */
+    private List<ToolGameDirHistoryDTO> gameDirHistory;
+
+    /** 游戏目录下自动定位的 Mod 目录：root / disabled / workshop */
+    private List<ToolModDirDTO> modDirs;
 
     /** 回收站自动清理保留天数：0 表示永不自动清理 */
     private Integer recycleRetentionDays;

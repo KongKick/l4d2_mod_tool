@@ -37,11 +37,13 @@ public class AddonDirResolver {
     public Path require() {
         String dir = configStore.get().getAddonDir();
         if (StringUtils.isBlank(dir)) {
-            throw new AppException(ResponseCode.ADDON_DIR_NOT_CONFIGURED.getCode(), "请先在设置中选择 addons 目录");
+            throw new AppException(ResponseCode.ADDON_DIR_NOT_CONFIGURED.getCode(),
+                    "请先在设置中选择 Left 4 Dead 2 游戏目录");
         }
         Path path = Paths.get(dir);
         if (!Files.isDirectory(path)) {
-            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(), "addons 目录不存在：" + dir);
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                    "游戏目录下的 left4dead2/addons 不存在：" + dir);
         }
         return path;
     }

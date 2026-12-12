@@ -43,6 +43,18 @@ public final class Constants {
     /** 井号 "#" */
     public final static String POUND = "#";
 
+    /** L4D2 游戏根目录下的游戏资源文件夹名 */
+    public final static String LEFT4DEAD2_DIR = "left4dead2";
+
+    /** L4D2 游戏资源文件夹下的 Mod 根目录名 */
+    public final static String ADDONS_DIR = "addons";
+
+    /** L4D2 游戏根目录下的游戏主程序文件名 */
+    public final static String L4D2_EXECUTABLE = "left4dead2.exe";
+
+    /** Windows 可执行文件扩展名 */
+    public final static String EXE_SUFFIX = ".exe";
+
     /** 正斜杠 "/" */
     public final static String SLASH ="/";
 

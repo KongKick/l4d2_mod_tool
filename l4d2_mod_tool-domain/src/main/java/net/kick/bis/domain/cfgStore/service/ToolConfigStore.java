@@ -5,31 +5,52 @@ package net.kick.bis.domain.cfgStore.service;
  * 所属层：领域服务层（domain.cfgStore）。
  * 关键依赖：IAppConfigRepository（infrastructure 实现，SQLite + MyBatis-Plus）。
  * 数据流：Controller -> get/save -> Repository -> app_config 表；配置以键值对存储，
- *         包含 addons 目录、回收站保留天数、网络加速、工坊数据源、工坊 DNS、工坊数据与工坊翻译。
+ *         包含游戏根目录、自定义启动程序、addons 目录、游戏目录历史、回收站保留天数、网络加速、工坊数据源、工坊 DNS、工坊数据与工坊翻译。
  */
 
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
+import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
 import net.kick.bis.domain.cfgStore.adapter.repository.IAppConfigRepository;
+import net.kick.bis.types.common.GamePathSupport;
 import net.kick.bis.types.enums.WorkshopDataSourceEnum;
 import net.kick.bis.types.enums.WorkshopDnsModeEnum;
 import net.kick.bis.types.enums.WorkshopTranslateLanguageEnum;
 import net.kick.bis.types.enums.WorkshopTranslateProviderEnum;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 本地工具配置：读取与按字段增量保存 app_config 中的配置项。
  *
  * <p>生命周期：Spring 单例（@Service），不缓存配置，每次读写直接访问 SQLite。
  * 线程安全：单次读写由 SQLite 连接（单连接池）串行化；get 每次返回新建的 Config，调用方修改不会影响库。
+ * 游戏目录历史采用“读取当前列表 → 更新 → 整段写回”的方式，桌面端设置页只有一个写入入口。
  *
  * <p>持有的可变状态：无。
  */
+@Slf4j
 @Service
 public class ToolConfigStore implements IConfigStore {
 
+    /** 历史记录只保留最近 20 次，避免配置值无限增长 */
+    private static final int GAME_DIR_HISTORY_LIMIT = 20;
+
+    private static final TypeReference<List<GameDirHistoryEntry>> GAME_DIR_HISTORY_TYPE =
+            new TypeReference<>() {
+            };
+
     @Autowired
     private IAppConfigRepository appConfigRepository;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     /**
      * 读取当前配置。
@@ -40,7 +61,22 @@ public class ToolConfigStore implements IConfigStore {
     @Override
     public Config get() {
         Config config = new Config();
-        config.setAddonDir(appConfigRepository.find(KEY_ADDON_DIR));
+        String addonDir = appConfigRepository.find(KEY_ADDON_DIR);
+        String gameDir = appConfigRepository.find(KEY_GAME_DIR);
+        if (StringUtils.isBlank(gameDir)) {
+            // 兼容旧配置：旧版只保存 addons 目录，标准结构下反推游戏根目录供设置页展示
+            gameDir = GamePathSupport.deriveGameRoot(addonDir);
+        } else {
+            // 游戏根目录是唯一入口；addons 始终按 <游戏根目录>/left4dead2/addons 派生
+            String derivedAddons = GamePathSupport.resolveAddons(gameDir);
+            if (StringUtils.isNotBlank(derivedAddons)) {
+                addonDir = derivedAddons;
+            }
+        }
+        config.setGameDir(gameDir);
+        config.setGameExe(appConfigRepository.find(KEY_GAME_EXE));
+        config.setAddonDir(addonDir);
+        config.setGameDirHistory(readGameDirHistory());
         config.setRecycleRetentionDays(parseDays(appConfigRepository.find(KEY_RECYCLE_RETENTION_DAYS)));
         config.setNetworkProxyEnabled(parseBoolean(appConfigRepository.find(KEY_NETWORK_PROXY_ENABLED)));
         config.setNetworkProxyHost(defaultIfBlank(appConfigRepository.find(KEY_NETWORK_PROXY_HOST), "127.0.0.1"));
@@ -79,6 +115,89 @@ public class ToolConfigStore implements IConfigStore {
     }
 
     /**
+     * 保存游戏根目录，并把本次选择写入最近历史。
+     *
+     * <p>同一路径再次选择时更新时间并置顶，不产生重复项；路径比较忽略大小写，
+     * 以适配 Windows 文件系统。
+     *
+     * @param gameDir  游戏根目录绝对路径
+     * @param addonDir 由游戏根目录派生的 addons 目录
+     * @throws IllegalArgumentException 参数为空
+     * 副作用：写入或更新 app_config 表中的 game_dir、addon_dir、game_dir_history
+     */
+    @Override
+    public void saveGameDirSelection(String gameDir, String addonDir) {
+        if (StringUtils.isBlank(gameDir) || StringUtils.isBlank(addonDir)) {
+            throw new IllegalArgumentException("游戏目录与 addons 目录不能为空");
+        }
+        String normalizedGameDir = trimTrailingSeparator(gameDir.trim());
+        List<GameDirHistoryEntry> history = new ArrayList<>(readGameDirHistory());
+        history.removeIf(entry -> entry == null
+                || StringUtils.isBlank(entry.getPath())
+                || trimTrailingSeparator(entry.getPath().trim()).equalsIgnoreCase(normalizedGameDir));
+        history.add(0, new GameDirHistoryEntry(normalizedGameDir, System.currentTimeMillis()));
+        if (history.size() > GAME_DIR_HISTORY_LIMIT) {
+            history = new ArrayList<>(history.subList(0, GAME_DIR_HISTORY_LIMIT));
+        }
+
+        Config config = new Config();
+        config.setGameDir(normalizedGameDir);
+        config.setAddonDir(addonDir);
+        config.setGameDirHistory(history);
+        save(config);
+    }
+
+    /**
+     * 保存用户自定义启动程序；空白值表示恢复自动识别 left4dead2.exe。
+     *
+     * @param path 启动程序绝对路径，或空字符串
+     * 副作用：写入或更新 app_config 表中的 game_exe
+     */
+    @Override
+    public void saveGameExeSelection(String path) {
+        Config config = new Config();
+        config.setGameExe(path == null ? "" : path.trim());
+        save(config);
+    }
+
+    /**
+     * 删除一条游戏根目录历史记录。
+     *
+     * <p>当前正在使用的目录不能被删除；删除不存在的记录时返回非法参数，
+     * 让设置页可以提示记录已失效，而不是静默成功。
+     *
+     * @param path 要删除的历史路径
+     * @throws IllegalArgumentException 参数为空、当前目录或历史中不存在
+     * 副作用：写入或更新 app_config 表中的 game_dir_history
+     */
+    @Override
+    public void removeGameDirHistoryEntry(String path) {
+        if (StringUtils.isBlank(path)) {
+            throw new IllegalArgumentException("历史记录路径为空");
+        }
+        String targetPath = trimTrailingSeparator(path.trim());
+        String currentGameDir = appConfigRepository.find(KEY_GAME_DIR);
+        if (StringUtils.isBlank(currentGameDir)) {
+            currentGameDir = GamePathSupport.deriveGameRoot(appConfigRepository.find(KEY_ADDON_DIR));
+        }
+        if (StringUtils.isNotBlank(currentGameDir)
+                && trimTrailingSeparator(currentGameDir.trim()).equalsIgnoreCase(targetPath)) {
+            throw new IllegalArgumentException("当前游戏目录不能删除");
+        }
+
+        List<GameDirHistoryEntry> history = new ArrayList<>(readGameDirHistory());
+        boolean removed = history.removeIf(entry -> entry != null
+                && StringUtils.isNotBlank(entry.getPath())
+                && trimTrailingSeparator(entry.getPath().trim()).equalsIgnoreCase(targetPath));
+        if (!removed) {
+            throw new IllegalArgumentException("历史记录不存在：" + path);
+        }
+        Config config = new Config();
+        config.setGameDirHistory(history);
+        save(config);
+    }
+
+    /**
      * 保存配置（只覆盖本类已知的配置项，未涉及的键保持不变）。
      *
      * @param config 新配置，null 抛 IllegalArgumentException
@@ -91,8 +210,17 @@ public class ToolConfigStore implements IConfigStore {
             throw new IllegalArgumentException("配置不能为空");
         }
         // 只写入显式提供的字段：保存保留天数时不能把 addons 目录清空
+        if (config.getGameDir() != null) {
+            appConfigRepository.upsert(KEY_GAME_DIR, config.getGameDir());
+        }
+        if (config.getGameExe() != null) {
+            appConfigRepository.upsert(KEY_GAME_EXE, config.getGameExe().trim());
+        }
         if (config.getAddonDir() != null) {
             appConfigRepository.upsert(KEY_ADDON_DIR, config.getAddonDir());
+        }
+        if (config.getGameDirHistory() != null) {
+            appConfigRepository.upsert(KEY_GAME_DIR_HISTORY, writeGameDirHistory(config.getGameDirHistory()));
         }
         if (config.getRecycleRetentionDays() != null) {
             appConfigRepository.upsert(KEY_RECYCLE_RETENTION_DAYS,
@@ -178,6 +306,46 @@ public class ToolConfigStore implements IConfigStore {
             appConfigRepository.upsert(KEY_WORKSHOP_TRANSLATE_CUSTOM_MODEL_ID,
                     config.getWorkshopTranslateCustomModelId().trim());
         }
+    }
+
+    /** 读取游戏目录历史；配置缺失或 JSON 损坏时按空历史处理，不阻塞设置页 */
+    private List<GameDirHistoryEntry> readGameDirHistory() {
+        String raw = appConfigRepository.find(KEY_GAME_DIR_HISTORY);
+        if (StringUtils.isBlank(raw)) {
+            return List.of();
+        }
+        try {
+            List<GameDirHistoryEntry> history = objectMapper.readValue(raw, GAME_DIR_HISTORY_TYPE);
+            if (history == null) {
+                return List.of();
+            }
+            return history.stream()
+                    .filter(entry -> entry != null && StringUtils.isNotBlank(entry.getPath()))
+                    .limit(GAME_DIR_HISTORY_LIMIT)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("解析游戏目录历史失败，按空历史处理: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 将历史记录序列化为 JSON；序列化失败只记日志，不影响游戏目录本身保存 */
+    private String writeGameDirHistory(List<GameDirHistoryEntry> history) {
+        try {
+            return objectMapper.writeValueAsString(history);
+        } catch (Exception e) {
+            log.warn("序列化游戏目录历史失败: {}", e.getMessage());
+            return "[]";
+        }
+    }
+
+    /** 去掉路径末尾多余的分隔符，用于历史去重与展示；保留盘符根路径 */
+    private String trimTrailingSeparator(String path) {
+        String result = path;
+        while (result.length() > 3 && (result.endsWith("\\") || result.endsWith("/"))) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result;
     }
 
     /** 工坊数据源缺失或非法时回退老唐镜像，避免一条脏配置让整个工坊不可用 */

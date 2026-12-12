@@ -8,6 +8,8 @@ public final class FileTypeConstants {
 
     public final static String VPK = "vpk";
 
+    public final static String BAT = "bat";
+
     public final static String JPG = "jpg";
 
     public final static String JPEG = "jpeg";
@@ -218,5 +220,9 @@ public final class FileTypeConstants {
 
     public static String cache() {
         return Constants.DOT + CACHE;
+    }
+
+    public static String bat() {
+        return Constants.DOT + BAT;
     }
 }

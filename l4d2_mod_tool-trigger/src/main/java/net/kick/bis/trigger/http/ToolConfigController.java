@@ -1,14 +1,17 @@
 package net.kick.bis.trigger.http;
 
 /*
- * 文件职责：本地工具配置接口，读取/保存 addons 目录、回收站保留天数、工坊数据源、工坊 DNS 与工坊数据。
+ * 文件职责：本地工具配置接口，读取/保存游戏根目录、addons 目录、游戏目录历史、回收站保留天数、工坊数据源、工坊 DNS 与工坊数据。
  * 所属层：trigger / 接口层。
  * 关键依赖：domain.cfgStore 的 IConfigStore（SQLite app_config 表）。
  * 数据流：GET 读取 app_config；POST 校验参数后按字段写入对应配置项。
  */
 
 import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.api.dto.DeleteGameDirHistoryRequestDTO;
 import net.kick.bis.api.dto.SaveAddonDirRequestDTO;
+import net.kick.bis.api.dto.SaveGameDirRequestDTO;
+import net.kick.bis.api.dto.SaveGameExeRequestDTO;
 import net.kick.bis.api.dto.SaveRecycleRetentionRequestDTO;
 import net.kick.bis.api.dto.SaveWorkshopDataSourceRequestDTO;
 import net.kick.bis.api.dto.SaveWorkshopDataRequestDTO;
@@ -21,6 +24,7 @@ import net.kick.bis.domain.cfgStore.service.IConfigStore;
 import net.kick.bis.domain.network.model.valobj.WorkshopDnsSettings;
 import net.kick.bis.domain.workshop.service.IWorkshopUpdateService;
 import net.kick.bis.trigger.http.converter.ToolConfigDtoConverter;
+import net.kick.bis.types.common.GamePathSupport;
 import net.kick.bis.types.enums.WorkshopDataSourceEnum;
 import net.kick.bis.types.enums.WorkshopDnsModeEnum;
 import net.kick.bis.types.enums.WorkshopTranslateLanguageEnum;
@@ -35,6 +39,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * 本地工具配置接口：读取与保存各配置项。
@@ -70,12 +76,105 @@ public class ToolConfigController {
     }
 
     /**
-     * 保存 addons 目录（转换为绝对路径后写入 app_config）。
+     * 保存 L4D2 游戏根目录，并自动派生 addons 目录。
+     *
+     * <p>只接受包含 {@code left4dead2/addons} 的游戏根目录；addons 路径由后端计算，
+     * 前端不需要也不允许自行拼接，避免不同调用方把 addons 目录当游戏根目录保存。
+     *
+     * @param requestDTO 含 path，必须是已存在的游戏根目录
+     * @return 保存后的完整配置；路径为空、目录不存在或缺少 left4dead2/addons 返回 0002
+     * 异常：由全局异常处理器统一转换
+     * 副作用：写入或更新 app_config 表中的 game_dir、addon_dir 与 game_dir_history 配置项
+     */
+    @PostMapping("/gameDir")
+    public Response<ToolConfigResponseDTO> saveGameDir(@RequestBody SaveGameDirRequestDTO requestDTO) {
+        String path = requestDTO == null ? null : requestDTO.getPath();
+        if (StringUtils.isBlank(path)) {
+            return Response.error("0002", "游戏目录路径为空");
+        }
+        Path gameRoot = GamePathSupport.toAbsolutePath(path);
+        if (gameRoot == null) {
+            return Response.error("0002", "游戏目录路径非法：" + path);
+        }
+        if (!Files.isDirectory(gameRoot)) {
+            return Response.error("0002", "游戏目录不存在：" + gameRoot);
+        }
+        Path addonsDir = GamePathSupport.resolveAddons(gameRoot);
+        if (!Files.isDirectory(addonsDir)) {
+            return Response.error("0002",
+                    "所选目录不是 Left 4 Dead 2 游戏根目录，未找到 Mod 目录：" + addonsDir);
+        }
+        configStore.saveGameDirSelection(gameRoot.toString(), addonsDir.toString());
+        log.info("游戏目录已更新: {}（addons: {}）", gameRoot, addonsDir);
+        return Response.success(dtoConverter.toResponseDTO(configStore.get()));
+    }
+
+    /**
+     * 保存用户自定义的游戏启动程序，或恢复自动识别 left4dead2.exe。
+     *
+     * <p>接受当前游戏根目录内真实存在的 .exe 或 .bat 文件，避免把任意程序写进配置；
+     * .bat 用于用户自定义启动脚本，实际执行由桌面端通过 cmd.exe 完成。
+     * path 为空表示清除自定义选择，启动页回到自动定位 left4dead2.exe。
+     *
+     * @param requestDTO 含 path
+     * @return 保存后的完整配置；路径为空时恢复自动；文件不存在、不是 .exe / .bat 或不在游戏目录内返回 0002
+     * 副作用：写入或更新 app_config 表中的 game_exe 配置项
+     */
+    @PostMapping("/gameExe")
+    public Response<ToolConfigResponseDTO> saveGameExe(@RequestBody SaveGameExeRequestDTO requestDTO) {
+        String path = requestDTO == null ? null : requestDTO.getPath();
+        if (StringUtils.isBlank(path)) {
+            configStore.saveGameExeSelection("");
+            log.info("已恢复自动识别游戏主程序");
+            return Response.success(dtoConverter.toResponseDTO(configStore.get()));
+        }
+        Config current = configStore.get();
+        if (StringUtils.isBlank(current.getGameDir())) {
+            return Response.error("0002", "请先选择游戏根目录");
+        }
+        if (!GamePathSupport.isLaunchableFile(path)) {
+            return Response.error("0002", "请选择真实存在的 .exe 或 .bat 启动程序：" + path);
+        }
+        if (!GamePathSupport.isUnderDirectory(current.getGameDir(), path)) {
+            return Response.error("0002", "启动程序必须位于当前游戏根目录内：" + path);
+        }
+        Path launcher = GamePathSupport.toAbsolutePath(path);
+        configStore.saveGameExeSelection(launcher.toString());
+        log.info("游戏启动程序已更新: {}", launcher);
+        return Response.success(dtoConverter.toResponseDTO(configStore.get()));
+    }
+
+    /**
+     * 删除一条游戏根目录历史记录。
+     *
+     * <p>当前正在使用的目录由领域服务拒绝删除，避免历史列表与当前配置脱节。
+     *
+     * @param requestDTO 含 path
+     * @return 删除后的完整配置；路径为空、当前目录或记录不存在返回 0002
+     * 副作用：写入或更新 app_config 表中的 game_dir_history 配置项
+     */
+    @PostMapping("/gameDirHistory/delete")
+    public Response<ToolConfigResponseDTO> deleteGameDirHistory(
+            @RequestBody DeleteGameDirHistoryRequestDTO requestDTO) {
+        String path = requestDTO == null ? null : requestDTO.getPath();
+        if (StringUtils.isBlank(path)) {
+            return Response.error("0002", "历史记录路径为空");
+        }
+        configStore.removeGameDirHistoryEntry(path);
+        log.info("游戏目录历史已删除: {}", path);
+        return Response.success(dtoConverter.toResponseDTO(configStore.get()));
+    }
+
+    /**
+     * 保存 addons 目录（兼容旧版接口）。
+     *
+     * <p>新设置页统一调用 {@link #saveGameDir(SaveGameDirRequestDTO)}；该接口保留给旧前端或
+     * 手工调用。若传入的是标准 {@code left4dead2/addons} 路径，会同时反推并保存游戏根目录。
      *
      * @param requestDTO 含 path，必须是已存在的目录
      * @return 成功返回 true；路径为空或目录不存在返回 0002，写库失败由全局处理器转换
      * 异常：由全局异常处理器统一转换
-     * 副作用：写入或更新 app_config 表中的 addon_dir 配置项
+     * 副作用：写入或更新 app_config 表中的 addon_dir（必要时含 game_dir）配置项
      */
     @PostMapping("/addonDir")
     public Response<Boolean> saveAddonDir(@RequestBody SaveAddonDirRequestDTO requestDTO) {
@@ -87,10 +186,18 @@ public class ToolConfigController {
         if (!dir.exists() || !dir.isDirectory()) {
             return Response.error("0002", "目录不存在：" + path);
         }
+        Path addonsDir = dir.toPath().toAbsolutePath().normalize();
         Config config = new Config();
-        config.setAddonDir(dir.getAbsolutePath());
+        config.setAddonDir(addonsDir.toString());
+        String gameRoot = GamePathSupport.deriveGameRoot(addonsDir.toString());
+        if (StringUtils.isNotBlank(gameRoot)) {
+            config.setGameDir(gameRoot);
+        } else {
+            // 旧接口允许自定义 addons 目录；此时清掉旧游戏根目录，避免读取时按旧根目录覆盖回来
+            config.setGameDir("");
+        }
         configStore.save(config);
-        log.info("addons 目录已更新: {}", dir.getAbsolutePath());
+        log.info("addons 目录已更新: {}", addonsDir);
         return Response.success(true);
     }
 

@@ -4,8 +4,17 @@ import net.kick.bis.domain.cfgStore.model.valobj.Config;
 
 public interface IConfigStore {
 
+    /** app_config 表中 L4D2 游戏根目录配置项的键名 */
+    String KEY_GAME_DIR = "game_dir";
+
     /** app_config 表中 addons 目录配置项的键名 */
     String KEY_ADDON_DIR = "addon_dir";
+
+    /** app_config 表中用户自定义启动程序的键名；空值表示自动识别 left4dead2.exe */
+    String KEY_GAME_EXE = "game_exe";
+
+    /** app_config 表中游戏根目录历史记录的键名（JSON 数组，最新在前） */
+    String KEY_GAME_DIR_HISTORY = "game_dir_history";
 
     /** app_config 表中回收站自动清理保留天数的键名（0 表示永不清理） */
     String KEY_RECYCLE_RETENTION_DAYS = "recycle_retention_days";
@@ -74,6 +83,39 @@ public interface IConfigStore {
      * 副作用：只读 app_config 表
      */
     Config get();
+
+    /**
+     * 保存游戏根目录，并把本次选择写入最近历史。
+     *
+     * <p>同一路径再次选择时不新增重复项，而是更新时间并置顶；历史最多保留 20 条。
+     *
+     * @param gameDir  游戏根目录绝对路径
+     * @param addonDir 由游戏根目录派生的 addons 目录
+     * @throws IllegalArgumentException 参数为空
+     * @throws IllegalStateException    数据库写入失败
+     * 副作用：写入 game_dir、addon_dir、game_dir_history 三个配置项
+     */
+    void saveGameDirSelection(String gameDir, String addonDir);
+
+    /**
+     * 保存用户自定义启动程序；空字符串表示恢复自动识别 left4dead2.exe。
+     *
+     * @param path 启动程序绝对路径，或空字符串
+     * 副作用：写入或更新 game_exe 配置项
+     */
+    void saveGameExeSelection(String path);
+
+    /**
+     * 删除一条游戏根目录历史记录。
+     *
+     * <p>当前正在使用的游戏目录不允许删除；路径不存在时视为非法请求。
+     *
+     * @param path 要删除的历史路径
+     * @throws IllegalArgumentException 参数为空、当前目录或历史中不存在
+     * @throws IllegalStateException    数据库写入失败
+     * 副作用：写入 game_dir_history 配置项
+     */
+    void removeGameDirHistoryEntry(String path);
 
     /**
      * 保存配置（只覆盖显式提供的字段，未涉及的键保持不变）。

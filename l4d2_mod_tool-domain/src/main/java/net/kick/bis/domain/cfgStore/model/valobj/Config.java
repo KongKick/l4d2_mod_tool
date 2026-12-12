@@ -2,11 +2,19 @@ package net.kick.bis.domain.cfgStore.model.valobj;
 
 import lombok.Data;
 
-/** 应用配置（对应 SQLite 的 app_config 表），包含 addons 目录、回收站保留天数、网络加速、网络代理、工坊数据源、工坊 DNS、工坊数据与工坊翻译。 */
+import java.util.List;
+
+/** 应用配置（对应 SQLite 的 app_config 表），包含游戏根目录、自定义启动程序、addons 目录、游戏目录历史、回收站保留天数、网络加速、网络代理、工坊数据源、工坊 DNS、工坊数据与工坊翻译。 */
 @Data
 public class Config {
-    /** L4D2 addons 目录 */
+    /** L4D2 游戏根目录（包含 left4dead2 文件夹） */
+    private String gameDir;
+    /** 用户自定义启动程序绝对路径；空表示自动使用游戏根目录下的 left4dead2.exe */
+    private String gameExe;
+    /** L4D2 addons 目录（由游戏根目录派生，兼容旧配置直接保存） */
     private String addonDir;
+    /** 最近选择的游戏根目录，最新的在前；持久化为 app_config 中的 JSON 数组 */
+    private List<GameDirHistoryEntry> gameDirHistory;
     /** 回收站自动清理保留天数：0 表示永不自动清理 */
     private Integer recycleRetentionDays;
     /** 是否开启全局 HTTP 代理 */
