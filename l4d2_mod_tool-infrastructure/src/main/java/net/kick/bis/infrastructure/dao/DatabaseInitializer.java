@@ -27,12 +27,12 @@ import java.util.Map;
 @Order(0)
 public class DatabaseInitializer implements ApplicationRunner {
 
-    private static final int SCHEMA_VERSION = 16;
+    private static final int SCHEMA_VERSION = 17;
 
     private static final List<String> TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task");
+            "recycle_item", "mod_identity", "download_task", "watch_later");
 
     /**
      * 只有这 4 张表历史上用过 created_at / updated_at 作为审计列。
@@ -51,7 +51,7 @@ public class DatabaseInitializer implements ApplicationRunner {
     private static final List<String> ALL_TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task");
+            "recycle_item", "mod_identity", "download_task", "watch_later");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -285,6 +285,23 @@ public class DatabaseInitializer implements ApplicationRunner {
                     create_time TEXT,                      -- 创建时间（ISO-8601，审计字段）
                     update_time TEXT,                      -- 最后更新时间（ISO-8601，审计字段）
                     deleted BIT NOT NULL DEFAULT 0         -- 逻辑删除：0 未删除，1 已删除
+                )
+                """);
+        jdbcTemplate.execute("""
+                -- 创意工坊稍后再看表：只存加入时的物品快照，不触发下载、不随文件变化
+                CREATE TABLE IF NOT EXISTS watch_later (
+                    published_file_id TEXT PRIMARY KEY,  -- 工坊物品 ID（纯数字字符串）
+                    title TEXT,                          -- 物品标题（加入时快照）
+                    preview_url TEXT,                    -- 缩略图 URL（加入时快照）
+                    creator TEXT,                        -- 作者名（加入时快照）
+                    file_type INTEGER,                   -- 物品类型：0 社区物品，2 收藏集
+                    views INTEGER,                       -- 浏览次数（加入时快照）
+                    subscriptions INTEGER,               -- 订阅数（加入时快照）
+                    favorited INTEGER,                   -- 收藏数（加入时快照）
+                    added_at TEXT,                       -- 加入时间（ISO-8601，列表倒序依据）
+                    create_time TEXT,                    -- 创建时间（ISO-8601）
+                    update_time TEXT,                    -- 最后更新时间（ISO-8601）
+                    deleted BIT NOT NULL DEFAULT 0        -- 逻辑删除：0 未删除，1 已删除
                 )
                 """);
         jdbcTemplate.execute("""

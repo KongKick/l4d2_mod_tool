@@ -5,6 +5,8 @@ package net.kick.bis.domain.vpk.service.support;
  * 所属领域：vpk（详情读取）与 workshop（下载后封面缓存）共用。
  * 关键依赖：JDK ImageIO（JPEG/PNG/GIF 解码）。
  * 数据流：图片字节 → 文件头识别 → 超过体积上限时缩放并转 JPEG → data URL 或 sidecar 文件。
+ * 运行时差异：GraalVM native image 没有可用的 AWT/ImageIO，native 下只做文件头识别，
+ *             不在后端解码转码；需要原图的场景由详情预览接口直接返回原始字节。
  */
 
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +44,16 @@ public final class PreviewImageCodec {
     /** 缩放后的最长边；工坊详情展示宽度只有几百像素，1600 已足够清晰 */
     private static final int MAX_DIMENSION = 1600;
 
+    /**
+     * 当前是否运行在 GraalVM native image 中。
+     *
+     * <p>native image 没有完整的 AWT/ImageIO 支持：一旦调用 {@code ImageIO.read}，
+     * 会在 {@code Toolkit.getDefaultToolkit()} 的 JNI 查找处抛 {@code NoSuchMethodError}。
+     * 因此 native 下只做「文件头识别 + 原图直接返回」，不再做缩放转码。
+     */
+    public static final boolean NATIVE_IMAGE =
+            System.getProperty("org.graalvm.nativeimage.imagecode") != null;
+
     private PreviewImageCodec() {
     }
 
@@ -59,6 +71,10 @@ public final class PreviewImageCodec {
         String mime = detectMime(data);
         if (mime != null && data.length <= MAX_DATA_URL_BYTES) {
             return dataUrl(data, mime);
+        }
+        // native image 没有可用的 AWT/ImageIO：超大图不在后端转码，交给详情预览接口原样返回。
+        if (NATIVE_IMAGE) {
+            return null;
         }
         byte[] jpeg = toJpeg(data);
         return jpeg == null ? null : dataUrl(jpeg, "image/jpeg");
@@ -85,6 +101,10 @@ public final class PreviewImageCodec {
         }
         if ("image/jpeg".equals(mime) && data.length <= MAX_DATA_URL_BYTES) {
             return data;
+        }
+        // native 下不能把大图解码重编码；避免工坊封面缓存把 AWT 异常带进请求链路。
+        if (NATIVE_IMAGE) {
+            return null;
         }
         return toJpeg(data);
     }
@@ -134,8 +154,10 @@ public final class PreviewImageCodec {
             try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 return ImageIO.write(rgb, "jpg", output) ? output.toByteArray() : null;
             }
-        } catch (Exception e) {
-            log.debug("预览图转 JPEG 失败: {}", e.getMessage());
+        } catch (Exception | LinkageError e) {
+            // NoSuchMethodError / ExceptionInInitializerError 等属于 LinkageError，不是 Exception；
+            // 捕获后让调用方继续走「不缩放」的兜底路径，避免整个详情接口 500。
+            log.debug("预览图转 JPEG 失败: {}", e.toString());
             return null;
         }
     }

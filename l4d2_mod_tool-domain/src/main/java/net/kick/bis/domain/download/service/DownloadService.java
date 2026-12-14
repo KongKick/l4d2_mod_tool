@@ -30,6 +30,7 @@ import net.kick.bis.domain.workshop.service.IWorkshopMetaService;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.DataDirs;
 import net.kick.bis.types.common.FileTypeConstants;
+import net.kick.bis.types.common.StrConstants;
 import net.kick.bis.types.enums.DownloadSourceEnum;
 import net.kick.bis.types.enums.DownloadSortEnum;
 import net.kick.bis.types.enums.DownloadTaskStatusEnum;
@@ -887,11 +888,11 @@ public class DownloadService implements IDownloadService {
      * 扩展名只接受 1~8 位字母数字，非法时回退 .bin。
      */
     private String buildFilename(String sourceId, String originalName) {
-        String ext = Constants.DOT + "bin";
+        String ext = StrConstants.DOT + "bin";
         String base = sourceId;
         if (StringUtils.isNotBlank(originalName)) {
             String name = originalName.trim();
-            int index = name.lastIndexOf(Constants.DOT);
+            int index = name.lastIndexOf(StrConstants.DOT);
             if (index > 0) {
                 String candidate = name.substring(index);
                 if (candidate.matches("\\.[A-Za-z0-9]{1,8}")) {

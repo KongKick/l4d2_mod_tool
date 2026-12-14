@@ -14,6 +14,7 @@ import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.service.armory.mcp.client.impl.DefaultToolMcpCreateService;
 import net.kick.bis.domain.agent.service.armory.skill.impl.DefaultSkillCreateService;
 import net.kick.bis.types.common.Constants;
+import net.kick.bis.types.common.StrConstants;
 import net.kick.bis.wrench.structure.link.multiple.DynamicContext;
 import net.kick.bis.wrench.structure.link.multiple.LinkArmory;
 import net.kick.bis.wrench.structure.link.multiple.handler.ILogicHandler;
@@ -48,7 +49,7 @@ public class DefaultSkillCreateFactory extends LinkArmory<AiAgentConfigTableVO.M
             List<ILogicHandler<AiAgentConfigTableVO.Module.ChatModel.Skill, DynamicContext, List<ToolCallback>>> logicHandlers,
             DefaultSkillCreateService defaultSkillCreateService
             ) {
-        super(String.join(Constants.UNDER_LINE,"SKILL_CREATE_FACTORY", UUID.randomUUID().toString()), orderedHandlers(logicHandlers));
+        super(String.join(StrConstants.UNDER_LINE,"SKILL_CREATE_FACTORY", UUID.randomUUID().toString()), orderedHandlers(logicHandlers));
         getLogicLink().add(defaultSkillCreateService);
     }
 

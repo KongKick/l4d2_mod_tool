@@ -1,10 +1,11 @@
 package net.kick.bis.domain.workshop.service;
 
 /*
- * 文件职责：工坊翻译门面，读取配置、选择服务商、处理缓存与“失败回退原文”。
+ * 文件职责：工坊翻译门面，读取配置、选择服务商、处理缓存、长文本分段与“失败回退原文”。
  * 所属层：领域服务层（domain.workshop.service）。
  * 关键依赖：IConfigStore、WorkshopTranslateProviderFactory、WorkshopTranslationResult。
  * 数据流：trigger 层 → 本类 → Provider（Microsoft / Yandex / 自定义 AI）→ 第三方接口；
+ *         超过 Provider 单次上限的长描述会按自然边界切段逐段翻译再拼接，
  *         结果写入进程内短缓存，详情页重复打开同一 Mod 不再重复请求。
  */
 
@@ -23,7 +24,9 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -45,6 +48,16 @@ public class WorkshopTranslationService implements IWorkshopTranslationService {
 
     /** 缓存有效期：6 小时；工坊标题/描述更新频率低，过期后重新翻译 */
     private static final long CACHE_TTL_MILLIS = 6L * 60 * 60 * 1000;
+
+    /** 单个分片失败后的重试次数：429 限流与瞬时网络抖动重试后通常可恢复 */
+    private static final int MAX_SEGMENT_RETRIES = 2;
+
+    /** 重试退避基数，按 600ms、1200ms 递增，避免瞬间打满上游限流 */
+    private static final long RETRY_BACKOFF_MILLIS = 600L;
+
+    /** 长文本分片时优先选择的句末标记，按长度从长到短尝试 */
+    private static final List<String> SENTENCE_MARKERS =
+            List.of(". ", "! ", "? ", "。", "！", "？", "；");
 
     @Autowired
     private IConfigStore configStore;
@@ -101,7 +114,7 @@ public class WorkshopTranslationService implements IWorkshopTranslationService {
 
         try {
             IWorkshopTranslateProvider provider = providerFactory.get(settings.getProvider());
-            String translated = StringUtils.trimToEmpty(provider.translate(original, settings));
+            String translated = translateLongText(provider, settings, original);
             if (translated.isBlank()) {
                 return base.error("翻译服务没有返回结果").build();
             }
@@ -122,6 +135,179 @@ public class WorkshopTranslationService implements IWorkshopTranslationService {
                     settings.getProvider(), settings.getSourceLang(), settings.getTargetLang(), message);
             return base.error(abbreviate(message)).build();
         }
+    }
+
+    /**
+     * 翻译长文本：超过服务商单次上限时切成多段，逐段翻译后按原顺序拼接。
+     *
+     * <p>切段的目的是把单次请求压在稳定的体积区间：这个 Mod（描述 2904 字符）
+     * 第一次打开时整段请求被 429 拒绝，切段后同一天再请求即可成功。
+     * 429 的具体阈值由服务端限流状态决定，切段 + 重试是降低失败概率，不是消除限流。
+     *
+     * @param provider 已选中的翻译服务商
+     * @param settings 当前翻译设置
+     * @param text     完整原文
+     * @return 完整译文；任一分片最终失败时抛出该分片的异常
+     * @throws Exception 任一分片在上游持续失败
+     * 副作用：可能向第三方翻译服务发起多次 HTTP 请求
+     */
+    private String translateLongText(IWorkshopTranslateProvider provider, WorkshopTranslateSettings settings,
+                                     String text) throws Exception {
+        int limit = Math.max(1, provider.maxTextLength());
+        if (text.length() <= limit) {
+            return translateSegment(provider, settings, text);
+        }
+        List<String> segments = splitText(text, limit);
+        StringBuilder result = new StringBuilder(text.length());
+        for (int i = 0; i < segments.size(); i++) {
+            // 分片之间保持顺序；失败时抛出，由上层统一记录原因并回退原文
+            result.append(translateSegment(provider, settings, segments.get(i)));
+        }
+        return result.toString();
+    }
+
+    /**
+     * 翻译单个分片，带有限次重试。
+     *
+     * @param provider 翻译服务商
+     * @param settings 当前翻译设置
+     * @param segment  分片原文（已保证不超过服务商上限）
+     * @return 分片译文，保留原文末尾的换行，避免拼接后段落粘连
+     * @throws Exception 重试次数用尽或错误不可重试
+     * 副作用：向第三方翻译服务发起 1~3 次 HTTP 请求
+     */
+    private String translateSegment(IWorkshopTranslateProvider provider, WorkshopTranslateSettings settings,
+                                    String segment) throws Exception {
+        Exception lastError = null;
+        for (int attempt = 0; attempt <= MAX_SEGMENT_RETRIES; attempt++) {
+            try {
+                String translated = StringUtils.trimToEmpty(provider.translate(segment, settings));
+                if (translated.isBlank()) {
+                    throw new java.io.IOException("翻译服务没有返回结果");
+                }
+                return keepTrailingBreaks(segment, translated);
+            } catch (Exception e) {
+                lastError = e;
+                if (attempt == MAX_SEGMENT_RETRIES || !isRetryable(e)) {
+                    throw e;
+                }
+                // 429/超时属于可恢复错误：退避后再试，避免整段描述直接放弃翻译
+                sleepQuietly(RETRY_BACKOFF_MILLIS * (attempt + 1));
+            }
+        }
+        throw lastError;
+    }
+
+    /**
+     * 判断异常是否值得重试。
+     *
+     * <p>只看可识别的限流与超时：参数错误、语言不支持等重试也不会有结果。
+     */
+    private boolean isRetryable(Exception e) {
+        if (e instanceof java.net.http.HttpTimeoutException) {
+            return true;
+        }
+        String message = StringUtils.defaultString(e.getMessage());
+        return message.contains("429") || message.contains("502") || message.contains("503");
+    }
+
+    private void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * 把长文本按自然边界切成不超过 limit 的片段。
+     *
+     * <p>优先段落（空行）> 换行 > 句子结尾 > 空格 > 硬切，尽量不把一句英文从中间截断，
+     * 译文读起来才连贯；硬切时避免切在代理对中间产生半个字符。
+     */
+    private List<String> splitText(String text, int limit) {
+        List<String> segments = new ArrayList<>();
+        int start = 0;
+        int length = text.length();
+        while (start < length) {
+            if (length - start <= limit) {
+                segments.add(text.substring(start));
+                break;
+            }
+            int cut = findCutPosition(text, start, start + limit);
+            segments.add(text.substring(start, cut));
+            start = cut;
+        }
+        return segments;
+    }
+
+    /** 在 (start, hardEnd] 内找最靠后的自然边界，返回切分位置；找不到时硬切 */
+    private int findCutPosition(String text, int start, int hardEnd) {
+        int paragraph = text.lastIndexOf("\n\n", hardEnd - 1);
+        if (paragraph >= start && paragraph + 2 <= hardEnd) {
+            return paragraph + 2;
+        }
+        int line = text.lastIndexOf('\n', hardEnd - 1);
+        if (line >= start) {
+            return line + 1;
+        }
+        int sentence = lastSentenceEnd(text, start, hardEnd);
+        if (sentence > start) {
+            return sentence;
+        }
+        int space = text.lastIndexOf(' ', hardEnd - 1);
+        if (space >= start) {
+            return space + 1;
+        }
+        int cut = hardEnd;
+        // 不在代理对中间切开，否则译文里会出现半个 emoji
+        if (cut > start && Character.isLowSurrogate(text.charAt(cut))) {
+            cut--;
+        }
+        return cut;
+    }
+
+    /** 找 (start, hardEnd] 内最靠后的句末位置，返回标点之后的下标；找不到返回 -1 */
+    private int lastSentenceEnd(String text, int start, int hardEnd) {
+        int best = -1;
+        for (String marker : SENTENCE_MARKERS) {
+            int fromIndex = hardEnd - marker.length();
+            if (fromIndex < start) {
+                continue;
+            }
+            int index = text.lastIndexOf(marker, fromIndex);
+            if (index >= start) {
+                best = Math.max(best, index + marker.length());
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 保留分片原文末尾的空白。
+     *
+     * <p>翻译服务通常会 trim 掉结尾换行，直接拼接会让段落黏在一起；
+     * 这里在译文缺少结尾空白时补回原文的换行。
+     */
+    private String keepTrailingBreaks(String source, String translated) {
+        String trailing = trailingWhitespace(source);
+        if (trailing.isEmpty()) {
+            return translated;
+        }
+        String translatedTrailing = trailingWhitespace(translated);
+        if (!translatedTrailing.isEmpty()) {
+            return translated;
+        }
+        return translated + trailing;
+    }
+
+    private String trailingWhitespace(String text) {
+        int end = text.length();
+        int begin = end;
+        while (begin > 0 && Character.isWhitespace(text.charAt(begin - 1))) {
+            begin--;
+        }
+        return text.substring(begin, end);
     }
 
     /**
@@ -250,6 +436,10 @@ public class WorkshopTranslationService implements IWorkshopTranslationService {
 
     /** 把底层网络异常转成用户可读的短原因；具体堆栈只由日志记录 */
     private String describeException(Exception e) {
+        String message = StringUtils.defaultString(e.getMessage());
+        if (message.contains("429")) {
+            return "翻译服务限流（429），请稍后重试";
+        }
         if (e instanceof java.net.ConnectException
                 || e instanceof java.net.http.HttpConnectTimeoutException) {
             return "无法连接翻译服务";

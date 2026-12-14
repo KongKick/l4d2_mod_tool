@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.service.armory.mcp.client.ToolMcpCreateService;
 import net.kick.bis.types.common.Constants;
+import net.kick.bis.types.common.StrConstants;
 import net.kick.bis.wrench.structure.link.multiple.DynamicContext;
 import net.kick.bis.wrench.structure.link.multiple.handler.ILogicHandler;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
@@ -69,7 +70,7 @@ public class StreamableHTTPToolMcpCreateService implements ToolMcpCreateService,
             if (headersJson != null && !headersJson.isBlank()) {
                 // TODO(重构): split(":") 只取 [0]/[1]：值里含冒号（如某些 Bearer/UUID 组合）会被截断，
                 // 缺少冒号时还会数组越界；建议按第一个冒号切分并校验。
-                String[] split = headersJson.split(Constants.COLON);
+                String[] split = headersJson.split(StrConstants.COLON);
                 headerMap.put(split[0],split[1]);
             }
 

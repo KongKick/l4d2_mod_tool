@@ -81,148 +81,148 @@ public final class FileTypeConstants {
     private final static String SW = "sw";
 
     public static String part() {
-        return Constants.DOT + PART;
+        return StrConstants.DOT + PART;
     }
 
     public static String dx90Vtx() {
-        return Constants.DOT + DX90 + vtx();
+        return StrConstants.DOT + DX90 + vtx();
     }
 
     public static String dx80Vtx() {
-        return Constants.DOT + DX80 + vtx();
+        return StrConstants.DOT + DX80 + vtx();
     }
 
     public static String swVtx() {
-        return Constants.DOT + SW + vtx();
+        return StrConstants.DOT + SW + vtx();
     }
 
     public static String vtx() {
-        return Constants.DOT + VTX;
+        return StrConstants.DOT + VTX;
     }
 
     public static String vvd() {
-        return Constants.DOT + VVD;
+        return StrConstants.DOT + VVD;
     }
 
     public static String tmp() {
-        return Constants.DOT + TMP;
+        return StrConstants.DOT + TMP;
     }
 
     public static String bsp() {
-        return Constants.DOT + BSP;
+        return StrConstants.DOT + BSP;
     }
 
     public static String mdl() {
-        return Constants.DOT + MDL;
+        return StrConstants.DOT + MDL;
     }
 
     public static String res() {
-        return Constants.DOT + RES;
+        return StrConstants.DOT + RES;
     }
 
     public static String txt() {
-        return Constants.DOT + TXT;
+        return StrConstants.DOT + TXT;
     }
 
     public static String vmt() {
-        return Constants.DOT + VMT;
+        return StrConstants.DOT + VMT;
     }
 
     public static String vtf() {
-        return Constants.DOT + VTF;
+        return StrConstants.DOT + VTF;
     }
 
     public static String wav() {
-        return Constants.DOT + WAV;
+        return StrConstants.DOT + WAV;
     }
 
     public static String mp3() {
-        return Constants.DOT + MP3;
+        return StrConstants.DOT + MP3;
     }
 
-    public static String vpk() {return Constants.DOT + VPK;}
+    public static String vpk() {return StrConstants.DOT + VPK;}
 
     public static String jpg() {
-        return Constants.DOT + JPG;
+        return StrConstants.DOT + JPG;
     }
 
     public static String jpeg() {
-        return Constants.DOT + JPEG;
+        return StrConstants.DOT + JPEG;
     }
 
     public static String png() {
-        return Constants.DOT + PNG;
+        return StrConstants.DOT + PNG;
     }
 
     public static String gif() {
-        return Constants.DOT + GIF;
+        return StrConstants.DOT + GIF;
     }
 
     public static String meta() {
-        return Constants.DOT + META;
+        return StrConstants.DOT + META;
     }
 
     public static String zip() {
-        return Constants.DOT + ZIP;
+        return StrConstants.DOT + ZIP;
     }
 
     public static String sevenZip() {
-        return Constants.DOT + SEVEN_ZIP;
+        return StrConstants.DOT + SEVEN_ZIP;
     }
 
     public static String bmp() {
-        return Constants.DOT + BMP;
+        return StrConstants.DOT + BMP;
     }
 
     public static String nav() {
-        return Constants.DOT + NAV;
+        return StrConstants.DOT + NAV;
     }
 
     public static String phy() {
-        return Constants.DOT + PHY;
+        return StrConstants.DOT + PHY;
     }
 
     public static String vscript() {
-        return Constants.DOT + VSCRIPT;
+        return StrConstants.DOT + VSCRIPT;
     }
 
     public static String nut() {
-        return Constants.DOT + NUT;
+        return StrConstants.DOT + NUT;
     }
 
     public static String nuc() {
-        return Constants.DOT + NUC;
+        return StrConstants.DOT + NUC;
     }
 
     public static String db() {
-        return Constants.DOT + DB;
+        return StrConstants.DOT + DB;
     }
 
     public static String ttf() {
-        return Constants.DOT + TTF;
+        return StrConstants.DOT + TTF;
     }
 
     public static String otf() {
-        return Constants.DOT + OTF;
+        return StrConstants.DOT + OTF;
     }
 
     public static String mdmp() {
-        return Constants.DOT + MDMP;
+        return StrConstants.DOT + MDMP;
     }
 
     public static String dmp() {
-        return Constants.DOT + DMP;
+        return StrConstants.DOT + DMP;
     }
 
     public static String json() {
-        return Constants.DOT + JSON;
+        return StrConstants.DOT + JSON;
     }
 
     public static String cache() {
-        return Constants.DOT + CACHE;
+        return StrConstants.DOT + CACHE;
     }
 
     public static String bat() {
-        return Constants.DOT + BAT;
+        return StrConstants.DOT + BAT;
     }
 }

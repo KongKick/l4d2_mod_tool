@@ -17,6 +17,7 @@ import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.service.IChatService;
 import net.kick.bis.trigger.http.converter.AgentServiceDtoConverter;
 import net.kick.bis.types.common.Constants;
+import net.kick.bis.types.common.StrConstants;
 import net.kick.bis.types.enums.ResponseCode;
 import net.kick.bis.types.exception.AppException;
 import org.apache.commons.lang3.StringUtils;
@@ -142,7 +143,7 @@ public class AgentServiceController implements IAgentService {
             if (CollectionUtils.isNullOrEmpty(result)){
                 return Response.empty();
             }
-            String join = String.join(Constants.NEWLINE, result);
+            String join = String.join(StrConstants.NEWLINE, result);
             return Response.success(dtoConverter.toChatResponseDTO(join));
         }catch (AppException e){
             return Response.<ChatResponseDTO>builder()

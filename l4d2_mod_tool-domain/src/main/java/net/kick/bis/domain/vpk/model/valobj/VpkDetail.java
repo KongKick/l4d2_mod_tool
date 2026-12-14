@@ -17,10 +17,18 @@ import java.util.List;
 public final class VpkDetail {
 
     /** 没有预览图也没有地图信息时的空结果 */
-    public static final VpkDetail EMPTY = new VpkDetail(null, "", List.of(), null);
+    public static final VpkDetail EMPTY = new VpkDetail(null, false, "", List.of(), null);
 
-    /** 预览图 data URL（image/jpeg、image/png、image/gif）；没有可用图片时为 null */
+    /** 预览图 data URL（image/jpeg、image/png、image/gif）；没有可用图片，或原图过大未编码时为 null */
     private final String previewImage;
+
+    /**
+     * 是否存在可读取的预览图字节。
+     *
+     * <p>native image 没有 AWT/ImageIO，超大图无法在本地缩放成 JPEG，此时 {@link #previewImage}
+     * 为 null，但原始图片字节仍可由详情预览接口流式返回。
+     */
+    private final boolean previewAvailable;
 
     /** 地图战役名，多个战役用 " / " 连接；非地图或无法解析时为空串 */
     private final String campaign;

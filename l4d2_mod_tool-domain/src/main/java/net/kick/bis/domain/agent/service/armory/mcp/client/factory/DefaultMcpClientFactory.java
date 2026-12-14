@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.service.armory.mcp.client.impl.DefaultToolMcpCreateService;
 import net.kick.bis.types.common.Constants;
+import net.kick.bis.types.common.StrConstants;
 import net.kick.bis.wrench.structure.link.multiple.DynamicContext;
 import net.kick.bis.wrench.structure.link.multiple.LinkArmory;
 import net.kick.bis.wrench.structure.link.multiple.handler.ILogicHandler;
@@ -48,7 +49,7 @@ public class DefaultMcpClientFactory extends LinkArmory<AiAgentConfigTableVO.Mod
     public DefaultMcpClientFactory(
             List<ILogicHandler<AiAgentConfigTableVO.Module.ChatModel.ToolMcp, DynamicContext, List<ToolCallback>>> logicHandlers,
             DefaultToolMcpCreateService defaultToolMcpCreateService) {
-        super(String.join(Constants.UNDER_LINE, "MCP_CREATE_FACTORY", UUID.randomUUID().toString()), orderedHandlers(logicHandlers));
+        super(String.join(StrConstants.UNDER_LINE, "MCP_CREATE_FACTORY", UUID.randomUUID().toString()), orderedHandlers(logicHandlers));
         // 兜底节点强制置于链表末尾，不受 Bean 注入顺序影响
         getLogicLink().addLast(defaultToolMcpCreateService);
     }

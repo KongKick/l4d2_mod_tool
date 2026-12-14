@@ -28,11 +28,23 @@ public interface IWorkshopTranslateProvider {
     /**
      * 翻译一段文本。
      *
-     * @param text     待翻译文本，已由服务层去除首尾空白且非空
+     * @param text     待翻译文本，已由服务层去除首尾空白且非空，长度不超过 {@link #maxTextLength()}
      * @param settings 当前翻译设置，包含源/目标语言与自定义 AI 凭据
      * @return 译文；不能为空
      * @throws Exception 上游失败、配置缺失或响应无法解析
      * 副作用：向第三方翻译服务发起 HTTP 请求
      */
     String translate(String text, WorkshopTranslateSettings settings) throws Exception;
+
+    /**
+     * 单次请求能安全承载的最大字符数。
+     *
+     * <p>服务层按该上限把长描述切成多段后逐段翻译，再拼接成完整译文。
+     * Microsoft 匿名接口实测约 1000 字符即返回 429，所以实现类需要按自身协议下限覆盖。
+     *
+     * @return 单段最大字符数，必须大于 0
+     */
+    default int maxTextLength() {
+        return 4000;
+    }
 }

@@ -20,6 +20,8 @@ import net.kick.bis.domain.vpk.model.valobj.MissionChapter;
 import net.kick.bis.domain.vpk.model.valobj.VpkDetail;
 import org.springframework.stereotype.Component;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -128,6 +130,10 @@ public class ModDtoConverter {
             return dto;
         }
         dto.setPreviewImage(vpk.getPreviewImage());
+        if (vpk.isPreviewAvailable()) {
+            dto.setPreviewUrl("/api/v1/mods/preview?fileName="
+                    + URLEncoder.encode(mod.getFileName(), StandardCharsets.UTF_8));
+        }
         String workshopUrl = vpk.getWorkshopUrl();
         if ((workshopUrl == null || workshopUrl.isBlank()) && mod.getWorkshopId() != null) {
             workshopUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=" + mod.getWorkshopId();

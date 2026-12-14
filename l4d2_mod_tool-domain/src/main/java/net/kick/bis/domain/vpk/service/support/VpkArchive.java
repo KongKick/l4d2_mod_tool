@@ -10,6 +10,7 @@ package net.kick.bis.domain.vpk.service.support;
  */
 
 import net.kick.bis.types.common.Constants;
+import net.kick.bis.types.common.StrConstants;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -126,6 +127,28 @@ public final class VpkArchive implements Closeable {
     }
 
     /**
+     * 按内部完整路径精确查找条目（如 scripts/weapon_pistol_magnum.txt），不区分大小写。
+     *
+     * <p>冲突检测返回的是小写路径，而 VPK 目录树保留原始大小写，
+     * 预览时用本方法按忽略大小写匹配，并返回原始条目用于展示与读取。
+     *
+     * @param path VPK 内部相对路径，允许使用 / 或 \
+     * @return 匹配条目；路径为空或没有匹配时返回 null
+     */
+    public Entry findByPath(String path) {
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        String normalized = path.replace('\\', '/').trim().toLowerCase(Locale.ROOT);
+        for (Entry entry : entries) {
+            if (entry.path().replace('\\', '/').toLowerCase(Locale.ROOT).equals(normalized)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /**
      * 读取条目内容（preload 内联数据 + 数据段内容拼接后返回）。
      *
      * @param entry 目录树中的条目
@@ -214,10 +237,10 @@ public final class VpkArchive implements Closeable {
 
     private static String buildFullPath(String dir, String name, String ext) {
         // Valve 约定：根目录的 dir、无扩展名的 ext 都可能写成单个空格，归一化为空
-        String normalizedDir = dir.isBlank() ? "" : dir.replace(Constants.BACKSLASH, Constants.SLASH);
+        String normalizedDir = dir.isBlank() ? "" : dir.replace(StrConstants.BACKSLASH, StrConstants.SLASH);
         String fileName = normalizedDir.isEmpty() ? name : normalizedDir + "/" + name;
         String full = ext.isBlank() ? fileName : fileName + "." + ext;
-        return full.replace(Constants.BACKSLASH, Constants.SLASH);
+        return full.replace(StrConstants.BACKSLASH, StrConstants.SLASH);
     }
 
     private static int cStringLength(byte[] data, int offset) {

@@ -8,14 +8,20 @@ package net.kick.bis.trigger.http;
  */
 
 import net.kick.bis.api.dto.ConflictResultDTO;
+import net.kick.bis.api.dto.ConflictTextPreviewDTO;
+import net.kick.bis.api.dto.ConflictTextPreviewRequestDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
+import net.kick.bis.domain.conflict.model.valobj.ConflictTextPreview;
 import net.kick.bis.domain.conflict.service.IConflictService;
+import net.kick.bis.domain.conflict.service.IConflictTextService;
 import net.kick.bis.trigger.http.converter.ConflictDtoConverter;
 import net.kick.bis.trigger.http.support.AddonDirResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,6 +44,9 @@ public class ConflictController {
     private IConflictService conflictService;
 
     @Autowired
+    private IConflictTextService conflictTextService;
+
+    @Autowired
     private AddonDirResolver addonDirResolver;
 
     @Autowired
@@ -55,5 +64,22 @@ public class ConflictController {
         Path addonDir = addonDirResolver.require();
         ConflictResult conflictResult = conflictService.check(addonDir);
         return Response.success(conflictDtoConverter.toDTO(conflictResult));
+    }
+
+    /**
+     * 预览冲突文件中某个 Mod 提供的文本内容。
+     *
+     * @param request VPK 绝对路径 + VPK 内部相对路径
+     * @return 解码后的文本、编码、字节数与行数
+     * 异常：路径越界/文件不存在/不是文本返回 0002，VPK 读取失败返回 0007
+     * 副作用：只读打开指定 VPK，不修改文件
+     */
+    @PostMapping("/text-preview")
+    public Response<ConflictTextPreviewDTO> textPreview(@RequestBody ConflictTextPreviewRequestDTO request)
+            throws IOException {
+        Path addonDir = addonDirResolver.require();
+        ConflictTextPreview preview = conflictTextService.read(
+                addonDir, request.getVpkPath(), request.getFilePath());
+        return Response.success(conflictDtoConverter.toTextPreviewDTO(preview));
     }
 }

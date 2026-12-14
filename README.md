@@ -96,6 +96,8 @@ mvn -Pnative -pl l4d2_mod_tool-app native:compile -DskipTests
 
 主要资源：`/mods`、`/mods/load-order`、`/snapshots`、`/workshop`、`/downloads`、`/conflicts`、`/servers`、`/recycle`、`/maintenance`、`/dataDir`、`/toolConfig`、`/update`，工具箱接口在 `/tools` 下（`vpk` / `spray` / `minidump` / `model-stats` / `problem-scan`）。
 
+预览图：`GET /api/v1/mods/preview?fileName=xxx.vpk` 直接返回原始 JPEG/PNG/GIF 字节，供详情弹窗按需加载；详情接口在小图时仍返回 base64 `previewImage`，超大图（尤其 native image 无 AWT/ImageIO 时）返回 `previewUrl`。
+
 ## 开发约定
 
 1. 领域实体以 `Entity` 结尾，放 `domain.<域>.model.entity`；聚合以 `Aggregate` 结尾；值对象不加 VO 后缀，靠 `valobj` 包名区分。

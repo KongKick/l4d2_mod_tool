@@ -31,6 +31,7 @@ import net.kick.bis.domain.mod.service.IModImportService;
 import net.kick.bis.domain.mod.service.IModManageService;
 import net.kick.bis.domain.mod.service.ModExportEventHub;
 import net.kick.bis.domain.tagIndexStore.service.ITagIndexStore;
+import net.kick.bis.domain.vpk.service.support.PreviewImageCodec;
 import net.kick.bis.trigger.http.converter.ModDtoConverter;
 import net.kick.bis.trigger.http.support.AddonDirResolver;
 import net.kick.bis.types.enums.BatchActionEnum;
@@ -38,7 +39,9 @@ import net.kick.bis.types.enums.ModSortEnum;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -49,6 +52,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Mod 管理 HTTP 接口：扫描列表、启用/禁用、导入与标签。
@@ -154,6 +158,37 @@ public class ModController {
         }
         ModDetail detail = modDetailService.detail(addonDir, fileName);
         return Response.success(modDtoConverter.toModDetailDTO(detail, tagIndexStore.get(fileName)));
+    }
+
+    /**
+     * 单个 Mod 的原始预览图：详情 JSON 不塞超大 base64，前端按需流式加载。
+     *
+     * <p>native image 没有 AWT/ImageIO，无法在本地把超大伴随图缩放成 JPEG；
+     * 该接口直接返回原始 JPEG/PNG/GIF 字节，浏览器仍可正常展示。
+     *
+     * @param fileName VPK 文件名（仅 base name，不允许路径分隔符）
+     * @return 图片字节与对应 Content-Type；没有预览图时 404
+     * 异常：IllegalArgumentException 转 0002，其余异常由全局处理器转换
+     * 副作用：只读磁盘（伴随图片或 VPK 内图片条目），不修改文件
+     */
+    @GetMapping("/preview")
+    public ResponseEntity<byte[]> preview(@RequestParam("fileName") String fileName) {
+        String addonDir = addonDirResolver.require().toString();
+        if (StringUtils.isBlank(fileName)) {
+            return ResponseEntity.badRequest().build();
+        }
+        byte[] data = modDetailService.preview(addonDir, fileName);
+        if (data == null || data.length == 0) {
+            return ResponseEntity.notFound().build();
+        }
+        String mime = PreviewImageCodec.detectMime(data);
+        MediaType mediaType = mime == null
+                ? MediaType.APPLICATION_OCTET_STREAM
+                : MediaType.parseMediaType(mime);
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.maxAge(10, TimeUnit.MINUTES).cachePublic())
+                .body(data);
     }
 
     /**

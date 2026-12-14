@@ -13,6 +13,7 @@ import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
 import net.kick.bis.domain.vpk.service.support.VpkArchive;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.FileTypeConstants;
+import net.kick.bis.types.common.StrConstants;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
@@ -120,11 +121,11 @@ public class VpkService implements IVpkService {
 
     /** 将 VPK 内条目解析到输出目录，拦截绝对路径与 .. 路径穿越 */
     private Path safeResolve(Path outputDir, String entryName) {
-        String name = StringUtils.trimToEmpty(entryName).replace(Constants.BACKSLASH, Constants.SLASH);
-        if (name.isEmpty() || Constants.DOT.equals(name)) {
+        String name = StringUtils.trimToEmpty(entryName).replace(StrConstants.BACKSLASH, StrConstants.SLASH);
+        if (name.isEmpty() || StrConstants.DOT.equals(name)) {
             throw new IllegalArgumentException("VPK 内存在空文件路径");
         }
-        if (name.startsWith(Constants.SLASH) || name.matches("^[A-Za-z]:.*")) {
+        if (name.startsWith(StrConstants.SLASH) || name.matches("^[A-Za-z]:.*")) {
             throw new IllegalArgumentException("VPK 内存在非法绝对路径：" + entryName);
         }
         Path resolved = outputDir.resolve(name).normalize();
@@ -195,7 +196,7 @@ public class VpkService implements IVpkService {
 
         List<PackEntry> entries = new ArrayList<>(files.size());
         for (Path file : files) {
-            String relative = sourceRoot.relativize(file).toString().replace(Constants.BACKSLASH, Constants.SLASH);
+            String relative = sourceRoot.relativize(file).toString().replace(StrConstants.BACKSLASH, StrConstants.SLASH);
             PackEntry entry = new PackEntry();
             entry.file = file;
             splitPath(relative, entry);
@@ -265,16 +266,16 @@ public class VpkService implements IVpkService {
     }
 
     private void splitPath(String relative, PackEntry entry) {
-        int slash = relative.lastIndexOf(Constants.SLASH);
+        int slash = relative.lastIndexOf(StrConstants.SLASH);
         String dir = slash >= 0 ? relative.substring(0, slash) : "";
         String fileName = slash >= 0 ? relative.substring(slash + 1) : relative;
         int dot = fileName.lastIndexOf('.');
         String ext = dot >= 0 ? fileName.substring(dot + 1) : "";
         String base = dot >= 0 ? fileName.substring(0, dot) : fileName;
         // VPK 规范用单个空格表示「根目录 / 无扩展名」，不能写空字符串，否则目录树提前结束
-        entry.dir = dir.isEmpty() ? Constants.SPACE : dir;
-        entry.ext = ext.isEmpty() ? Constants.SPACE : ext;
-        entry.base = StringUtils.defaultIfEmpty(base, Constants.SPACE);
+        entry.dir = dir.isEmpty() ? StrConstants.SPACE : dir;
+        entry.ext = ext.isEmpty() ? StrConstants.SPACE : ext;
+        entry.base = StringUtils.defaultIfEmpty(base, StrConstants.SPACE);
     }
 
     private long[] crc32AndSize(Path file) throws IOException {
@@ -351,7 +352,7 @@ public class VpkService implements IVpkService {
     }
 
     private String stripExtension(String fileName) {
-        int index = fileName.lastIndexOf(Constants.DOT);
+        int index = fileName.lastIndexOf(StrConstants.DOT);
         return index > 0 ? fileName.substring(0, index) : fileName;
     }
 
@@ -361,8 +362,8 @@ public class VpkService implements IVpkService {
         if (text.isEmpty()) {
             return "";
         }
-        text = text.replaceAll("[<>:\"/\\\\|?*]", Constants.UNDER_LINE);
-        text = text.replaceAll("[. ]+$", Constants.EMPTY);
+        text = text.replaceAll("[<>:\"/\\\\|?*]", StrConstants.UNDER_LINE);
+        text = text.replaceAll("[. ]+$", StrConstants.EMPTY);
         return text.trim();
     }
 

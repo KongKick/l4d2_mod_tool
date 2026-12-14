@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.mod.model.valobj.ModImportResult;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.FileTypeConstants;
+import net.kick.bis.types.common.StrConstants;
 import net.kick.bis.types.enums.ModImportStatusEnum;
 import org.springframework.stereotype.Service;
 
@@ -159,7 +160,7 @@ public class ModImportService implements IModImportService{
 
     /** 取文件名 base name（兼容 zip 条目里的 / 和 \ 分隔符） */
     private String baseNameOf(String pathLike) {
-        int cut = Math.max(pathLike.lastIndexOf(Constants.SLASH), pathLike.lastIndexOf(Constants.BACKSLASH));
+        int cut = Math.max(pathLike.lastIndexOf(StrConstants.SLASH), pathLike.lastIndexOf(StrConstants.BACKSLASH));
         return cut >= 0 ? pathLike.substring(cut + 1) : pathLike;
     }
 

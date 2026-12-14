@@ -5,7 +5,8 @@ package net.kick.bis.api.dto;
  * 职责：单个 Mod 的详情，作为 GET /api/v1/mods/detail 的 Response.data。
  * 使用方：trigger 层 ModController#detail，由 ModDtoConverter 从 domain 的 ModDetail 映射。
  * 说明：列表字段与 ModInfoResponseDTO 保持一致，额外返回预览图与地图战役/章节；
- *       预览图是 base64 data URL，无可用图片时为 null。
+ *       小图直接给 base64 data URL，超大图或 native image 无法转码时给 previewUrl，
+ *       前端按需从 /api/v1/mods/preview 流式加载，避免详情 JSON 膨胀。
  */
 
 import lombok.AllArgsConstructor;
@@ -77,6 +78,14 @@ public class ModDetailResponseDTO implements Serializable {
 
     /** 预览图 data URL（image/jpeg、image/png、image/gif）；无可用图片时为 null */
     private String previewImage;
+
+    /**
+     * 预览图流式接口（相对路径，如 /api/v1/mods/preview?fileName=xxx.vpk）。
+     *
+     * <p>仅在存在预览图时返回。native image 无法用 AWT/ImageIO 缩放超大图时，
+     * previewImage 为 null，前端改用该地址加载原图，避免详情接口返回几十 MB 的 base64。
+     */
+    private String previewUrl;
 
     /** 地图战役名（多个用 " / " 分隔）；非地图或无法解析时为 null */
     private String campaign;

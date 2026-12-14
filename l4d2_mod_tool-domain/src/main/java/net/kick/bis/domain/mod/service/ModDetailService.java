@@ -68,7 +68,8 @@ public class ModDetailService implements IModDetailService {
             if (vpk.getWorkshopUrl() == null && location == ModLocationEnum.WORKSHOP) {
                 String derived = deriveWorkshopUrl(fileName);
                 if (derived != null) {
-                    vpk = new VpkDetail(vpk.getPreviewImage(), vpk.getCampaign(), vpk.getChapters(), derived);
+                    vpk = new VpkDetail(vpk.getPreviewImage(), vpk.isPreviewAvailable(),
+                            vpk.getCampaign(), vpk.getChapters(), derived);
                 }
             }
         } catch (IOException e) {
@@ -78,6 +79,21 @@ public class ModDetailService implements IModDetailService {
         }
         attachWorkshopMeta(mod, filePath);
         return new ModDetail(mod, vpk);
+    }
+
+    @Override
+    public byte[] preview(String addonDir, String fileName) {
+        requireSafeFileName(fileName);
+        Path root = Paths.get(addonDir);
+        if (!Files.isDirectory(root)) {
+            throw new IllegalArgumentException("addons 目录无效：" + addonDir);
+        }
+        Path filePath = locate(root, fileName);
+        try {
+            return VpkDetailReader.readPreviewBytes(filePath);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("读取预览图失败：" + fileName, e);
+        }
     }
 
     /** 详情页同样读取 .meta，保证标题/作者与更新标记和列表一致 */
@@ -109,7 +125,8 @@ public class ModDetailService implements IModDetailService {
         return "https://steamcommunity.com/sharedfiles/filedetails/?id=" + id;
     }
 
-    /** 文件名只允许 base name，避免通过 ../ 或分隔符访问 addons 目录之外的文件 */    private static void requireSafeFileName(String fileName) {
+    /** 文件名只允许 base name，避免通过 ../ 或分隔符访问 addons 目录之外的文件 */
+    private static void requireSafeFileName(String fileName) {
         if (fileName == null || fileName.isBlank()) {
             throw new IllegalArgumentException("文件名为空");
         }

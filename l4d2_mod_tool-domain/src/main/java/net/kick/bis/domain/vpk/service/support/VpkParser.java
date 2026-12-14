@@ -16,6 +16,7 @@ import net.kick.bis.domain.vpk.model.valobj.KeywordTag;
 import net.kick.bis.domain.vpk.model.valobj.VpkSummary;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.common.FileTypeConstants;
+import net.kick.bis.types.common.StrConstants;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -375,7 +376,7 @@ public final class VpkParser {
                 return false;
             }
         }
-        for (String segment : path.split(Constants.SLASH)) {
+        for (String segment : path.split(StrConstants.SLASH)) {
             if ("hud".equals(segment)) {
                 return false;
             }
@@ -451,7 +452,7 @@ public final class VpkParser {
 
     private static String detectSurvivor(String path) {
         for (KeywordTag rule : SURVIVOR_SPECIAL) {
-            if (path.contains(rule.getKeyword().replace(Constants.UNDER_LINE, Constants.EMPTY)) || path.contains(rule.getKeyword())) {
+            if (path.contains(rule.getKeyword().replace(StrConstants.UNDER_LINE, StrConstants.EMPTY)) || path.contains(rule.getKeyword())) {
                 return rule.getTag();
             }
         }

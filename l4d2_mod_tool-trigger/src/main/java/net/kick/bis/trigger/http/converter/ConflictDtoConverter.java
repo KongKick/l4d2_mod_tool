@@ -2,9 +2,11 @@ package net.kick.bis.trigger.http.converter;
 
 import net.kick.bis.api.dto.ConflictGroupDTO;
 import net.kick.bis.api.dto.ConflictResultDTO;
+import net.kick.bis.api.dto.ConflictTextPreviewDTO;
 import net.kick.bis.api.dto.ConflictVpkDTO;
 import net.kick.bis.domain.conflict.model.valobj.ConflictGroup;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
+import net.kick.bis.domain.conflict.model.valobj.ConflictTextPreview;
 import net.kick.bis.domain.conflict.model.valobj.ConflictVpk;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
@@ -37,6 +39,16 @@ public class ConflictDtoConverter {
         }
         resultDTO.setConflictGroups(groupDTOS);
         return resultDTO;
+    }
+
+    /** 文本预览：字段同名，直接复制 */
+    public ConflictTextPreviewDTO toTextPreviewDTO(ConflictTextPreview preview) {
+        if (preview == null) {
+            return null;
+        }
+        ConflictTextPreviewDTO dto = new ConflictTextPreviewDTO();
+        BeanUtils.copyProperties(preview, dto);
+        return dto;
     }
 
     /** 冲突分组：vpkFiles 逐项映射，severity 取枚举 value */

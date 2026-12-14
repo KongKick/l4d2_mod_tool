@@ -56,6 +56,16 @@ public class MicrosoftWorkshopTranslateProvider implements IWorkshopTranslatePro
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36";
 
+    /**
+     * 单次请求的目标字符数。
+     *
+     * <p>实测同一段文本在不同时间会得到不同结果：2904 字符的描述有时返回 429，
+     * 隔一段时间又能整段成功；1001 字符稳定通过，1050 字符在同一窗口内失败。
+     * 说明客户端 key 的限流状态随时间变化，大请求更容易触发，因此按 900 切段，
+     * 把单次请求控制在稳定区间内，失败时再由服务层重试。
+     */
+    private static final int MAX_TEXT_LENGTH = 900;
+
     /** 原项目使用的非官方 Android 客户端 HMAC 私钥 */
     private static final byte[] PRIVATE_KEY = {
             (byte) 0xa2, 0x29, 0x3a, 0x3d, (byte) 0xd0, (byte) 0xdd, 0x32, 0x73,
@@ -95,6 +105,11 @@ public class MicrosoftWorkshopTranslateProvider implements IWorkshopTranslatePro
     @Override
     public WorkshopTranslateProviderEnum provider() {
         return WorkshopTranslateProviderEnum.MICROSOFT;
+    }
+
+    @Override
+    public int maxTextLength() {
+        return MAX_TEXT_LENGTH;
     }
 
     @Override

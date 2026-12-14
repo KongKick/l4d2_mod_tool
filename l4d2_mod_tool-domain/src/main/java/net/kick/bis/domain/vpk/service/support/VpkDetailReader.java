@@ -6,7 +6,7 @@ package net.kick.bis.domain.vpk.service.support;
  * 关键依赖：VpkArchive（字节级归档读取）、KeyValuesParser（mission 文本解析）。
  * 被谁调用：domain.mod 的 ModDetailService.detail。
  * 数据来源/去向：只读磁盘上的 .vpk 及其同名伴随图片，不写文件；
- *                 图片编码为 base64 data URL 后经 HTTP 返回前端展示。
+ *                 图片可编码为 base64 data URL，或由详情预览接口按原始字节流式返回。
  * 结构说明：纯静态工具类，无实例状态，可并发调用；单次 read 只打开一次归档。
  */
 
@@ -32,7 +32,9 @@ import java.util.Set;
  * <p>预览图优先级：同名伴随图片（xxx.vpk -> xxx.jpg/png/gif）> VPK 内置 addonimage.jpg >
  * 常见预览图目录（加载画面/地图菜单/总览图）> VPK 根目录图片。
  * 只接受通过文件头校验的 JPEG/PNG/GIF；超过 {@link PreviewImageCodec#MAX_DATA_URL_BYTES}
- * 的图片会缩放并转成 JPEG，避免把 VTF 等非网页可显示的纹理或超大图塞进 JSON。
+ * 的图片在 JVM 下会缩放并转成 JPEG，避免把 VTF 等非网页可显示的纹理或超大图塞进 JSON。
+ * native image 没有 AWT/ImageIO，超大图不转码：详情返回 previewAvailable=true，
+ * 由 /api/v1/mods/preview 流式返回原始图片字节。
  *
  * <p>地图信息只解析 missions/*.txt 中的标准 mission 块：战役标题取 title/DisplayTitle，
  * 章节取带 Map 字段的子块，模式取 Modes 字段（逗号分隔的原始值）。
@@ -68,20 +70,45 @@ public final class VpkDetailReader {
      */
     public static VpkDetail read(Path vpkFile) throws IOException {
         // 伴随图片在 VPK 外，先查；命中后无需再读归档内的预览图
-        String previewImage = readSidecarPreview(vpkFile);
+        byte[] previewBytes = readSidecarPreview(vpkFile);
+        String previewImage = previewBytes == null ? null : PreviewImageCodec.toDataUrl(previewBytes);
+        boolean previewAvailable = previewBytes != null;
         String campaign = "";
         List<MissionChapter> chapters = List.of();
         String workshopUrl = null;
         try (VpkArchive archive = VpkArchive.open(vpkFile)) {
-            if (previewImage == null) {
-                previewImage = readEmbeddedPreview(archive);
+            if (previewBytes == null) {
+                previewBytes = readEmbeddedPreview(archive);
+                previewAvailable = previewBytes != null;
+                previewImage = previewBytes == null ? null : PreviewImageCodec.toDataUrl(previewBytes);
             }
             MissionInfo missionInfo = readMissionInfo(archive);
             campaign = missionInfo.campaign();
             chapters = missionInfo.chapters();
             workshopUrl = readAddonUrl(archive);
         }
-        return new VpkDetail(previewImage, campaign, chapters, workshopUrl);
+        return new VpkDetail(previewImage, previewAvailable, campaign, chapters, workshopUrl);
+    }
+
+    /**
+     * 只读取原始预览图字节，不做任何解码/缩放。
+     *
+     * <p>供详情预览接口按需返回图片；与 {@link #read} 分离，避免把超大图塞进详情 JSON。
+     * 优先级与详情一致：同名伴随图片 > VPK 内置 addonimage > 常见预览目录 > 根目录图片。
+     *
+     * @param vpkFile 磁盘上的 .vpk 文件路径
+     * @return 原始 JPEG/PNG/GIF 字节；没有可用预览图时返回 null
+     * @throws IOException 归档无法打开或目录树损坏时抛出
+     * 副作用：只读打开 VPK 与同名伴随图片，不修改任何文件。
+     */
+    public static byte[] readPreviewBytes(Path vpkFile) throws IOException {
+        byte[] sidecar = readSidecarPreview(vpkFile);
+        if (sidecar != null) {
+            return sidecar;
+        }
+        try (VpkArchive archive = VpkArchive.open(vpkFile)) {
+            return readEmbeddedPreview(archive);
+        }
     }
 
     // ==================== 预览图 ====================
@@ -90,10 +117,10 @@ public final class VpkDetailReader {
      * 读取与 VPK 同名的伴随图片（社区工具常把封面放在 VPK 旁边）。
      *
      * @param vpkFile VPK 路径
-     * @return data URL；没有可用图片时返回 null
+     * @return 原始图片字节；没有可用图片时返回 null
      * 副作用：只读磁盘文件。
      */
-    private static String readSidecarPreview(Path vpkFile) {
+    private static byte[] readSidecarPreview(Path vpkFile) {
         Path parent = vpkFile.getParent();
         if (parent == null) {
             return null;
@@ -111,10 +138,11 @@ public final class VpkDetailReader {
                 if (size <= 0 || size > PreviewImageCodec.MAX_SOURCE_BYTES) {
                     continue;
                 }
-                String dataUrl = PreviewImageCodec.toDataUrl(Files.readAllBytes(candidate));
-                if (dataUrl != null) {
-                    return dataUrl;
+                byte[] data = Files.readAllBytes(candidate);
+                if (PreviewImageCodec.detectMime(data) == null) {
+                    continue;
                 }
+                return data;
             } catch (IOException e) {
                 log.debug("读取伴随预览图失败: {}", candidate, e);
             }
@@ -126,15 +154,15 @@ public final class VpkDetailReader {
      * 从归档内部读取预览图：addonimage > 常见预览目录 > 根目录图片。
      *
      * @param archive 已打开的 VPK 归档
-     * @return data URL；没有可用图片时返回 null
+     * @return 原始图片字节；没有可用图片时返回 null
      * 副作用：读取归档内单个图片条目，不修改文件。
      */
-    private static String readEmbeddedPreview(VpkArchive archive) {
+    private static byte[] readEmbeddedPreview(VpkArchive archive) {
         // 优先级 1：Steam 创意工坊标准缩略图 addonimage.jpg
         for (String extension : IMAGE_EXTENSIONS) {
-            String dataUrl = readImageEntry(archive, archive.findByPathEnding("addonimage" + extension));
-            if (dataUrl != null) {
-                return dataUrl;
+            byte[] data = readImageEntry(archive, archive.findByPathEnding("addonimage" + extension));
+            if (data != null) {
+                return data;
             }
         }
         // 优先级 2：加载画面、地图菜单图、总览图
@@ -146,9 +174,9 @@ public final class VpkDetailReader {
             if (lower.contains("materials/vgui/loadingscreen")
                     || lower.contains("materials/vgui/maps/menu/")
                     || lower.contains("resource/overviews/")) {
-                String dataUrl = readImageEntry(archive, entry);
-                if (dataUrl != null) {
-                    return dataUrl;
+                byte[] data = readImageEntry(archive, entry);
+                if (data != null) {
+                    return data;
                 }
             }
         }
@@ -158,22 +186,22 @@ public final class VpkDetailReader {
             if (lower.contains("/") || !isImagePath(lower)) {
                 continue;
             }
-            String dataUrl = readImageEntry(archive, entry);
-            if (dataUrl != null) {
-                return dataUrl;
+            byte[] data = readImageEntry(archive, entry);
+            if (data != null) {
+                return data;
             }
         }
         return null;
     }
 
-    /** 读取单个图片条目并编码；条目不存在、为空、超过源文件上限或格式不支持时返回 null */
-    private static String readImageEntry(VpkArchive archive, VpkArchive.Entry entry) {
+    /** 读取单个图片条目；条目不存在、为空、超过源文件上限或格式不支持时返回 null */
+    private static byte[] readImageEntry(VpkArchive archive, VpkArchive.Entry entry) {
         if (entry == null || entry.length() <= 0 || entry.length() > PreviewImageCodec.MAX_SOURCE_BYTES) {
             return null;
         }
         try {
             byte[] data = archive.read(entry);
-            return data == null ? null : PreviewImageCodec.toDataUrl(data);
+            return data == null || PreviewImageCodec.detectMime(data) == null ? null : data;
         } catch (IOException e) {
             log.debug("读取 VPK 预览图失败: {}", entry.path(), e);
             return null;
