@@ -1,5 +1,6 @@
 package net.kick.bis.infrastructure.adapter.repository;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.tagIndexStore.adapter.repository.ITagIndexRepository;
 import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
@@ -83,7 +84,8 @@ public class TagIndexRepositoryImpl implements ITagIndexRepository {
     @Override
     public void delete(String fileName) {
         String key = key(fileName);
-        modTagMapper.deleteById(key);
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        modTagMapper.delete(new QueryWrapper<ModTagPO>().eq("file_name", key));
         // 删除主标签时同步软删子标签，避免孤儿行
         modTagSecondaryMapper.softDeleteByFileName(key, LocalDateTime.now());
     }

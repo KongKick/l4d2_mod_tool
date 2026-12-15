@@ -2,6 +2,7 @@ package net.kick.bis.infrastructure.adapter.repository;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.problemScan.adapter.repository.IProblemScanRepository;
 import net.kick.bis.domain.problemScan.model.aggregate.ProblemScanSession;
@@ -110,7 +111,8 @@ public class ProblemScanRepositoryImpl implements IProblemScanRepository {
     @Override
     public void delete() {
         LocalDateTime now = LocalDateTime.now();
-        sessionMapper.deleteById(SESSION_ID);
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        sessionMapper.delete(new QueryWrapper<ProblemScanSessionPO>().eq("session_id", SESSION_ID));
         itemMapper.softDeleteBySession(SESSION_ID, now);
     }
 

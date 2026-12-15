@@ -80,7 +80,9 @@ public class DownloadTaskRepositoryImpl implements IDownloadTaskRepository {
 
     @Override
     public void delete(String id) {
-        downloadTaskMapper.deleteById(id);
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        downloadTaskMapper.delete(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<DownloadTaskPO>()
+                .eq("id", id));
     }
 
     @Override

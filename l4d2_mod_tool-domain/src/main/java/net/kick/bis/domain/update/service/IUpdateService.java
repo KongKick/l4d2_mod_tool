@@ -1,7 +1,7 @@
 package net.kick.bis.domain.update.service;
 
 /*
- * 文件职责：版本检查领域服务接口：请求 GitHub 最新 Release 并缓存结果，负责安装包的应用内下载。
+ * 文件职责：版本检查领域服务接口：优先请求 GitCode 最新 Release，失败回退 GitHub，并负责安装包的应用内下载。
  * 所属领域：update。
  * 关键依赖：UpdateCheckResult、UpdateProgress。
  */
@@ -25,12 +25,12 @@ import java.util.List;
 public interface IUpdateService {
 
     /**
-     * 请求 GitHub 最新 Release，覆盖缓存中的检查结果。
+     * 请求最新 Release（GitCode 优先，失败回退 GitHub），覆盖缓存中的检查结果。
      *
      * <p>本方法不抛异常：网络不可达、超时、返回异常都会转换成 {@code error} 状态的结果。
      *
      * @return 本次检查结果
-     * 副作用：发起一次 HTTPS 请求；成功后更新内存缓存
+     * 副作用：发起 HTTPS 请求；成功后更新内存缓存
      */
     UpdateCheckResult check();
 
@@ -42,9 +42,9 @@ public interface IUpdateService {
     UpdateCheckResult current();
 
     /**
-     * 读取可用的安装包下载源（GitHub 直连 + 固定镜像列表），不做测速。
+     * 读取可用的安装包下载源（GitCode 国内 / GitHub 直连 + 固定镜像列表），不做测速。
      *
-     * @return 直连在首位、镜像在后的列表；延迟字段统一为 0（待测速）
+     * @return GitCode 在首位、其次 GitHub、最后镜像的列表；延迟字段统一为 0（待测速）
      */
     List<UpdateMirror> mirrors();
 
@@ -64,7 +64,7 @@ public interface IUpdateService {
      *
      * <p>已在下载中时直接返回当前进度，不会重复建任务；没有安装包信息时返回失败进度。
      *
-     * @param mirror 下载源前缀；空字符串表示 GitHub 直连
+     * @param mirror 下载源地址；空字符串表示自动选择当前主源
      * @return 初始进度快照（阶段为 downloading 或 failed）
      * 副作用：写数据目录下的 updates 文件夹，广播进度事件
      */

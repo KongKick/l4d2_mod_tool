@@ -46,4 +46,12 @@ public final class Constants {
     /** 界面仓库 Releases 页面，接口失败时作为兜底跳转地址 */
     public final static String RELEASES_URL = "https://github.com/KongKick/l4d2-mod-tool-ui/releases";
 
+    /** 国内 GitCode 镜像仓库的最新 Release 接口；国内更新优先走这里 */
+    public final static String GITCODE_RELEASE_API_URL =
+            "https://api.gitcode.com/api/v5/repos/kjh233/l4d2_mod_tool/releases/latest";
+
+    /** GitCode 镜像仓库 Releases 页面；GitCode 的单个发行版地址是 /releases/{tag} */
+    public final static String GITCODE_RELEASES_URL =
+            "https://gitcode.com/kjh233/l4d2_mod_tool/releases";
+
 }

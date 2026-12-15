@@ -32,8 +32,8 @@ import java.util.List;
 /**
  * 版本检查与更新下载接口。
  *
- * <p>检查与下载都由后端发起，避免前端直连 GitHub 受 WebView 网络策略影响；
- * 下载前可读取并测速 GitHub 镜像，安装包请求由后端按所选镜像前缀拼接；
+ * <p>检查与下载都由后端发起，避免前端直连 GitCode/GitHub 受 WebView 网络策略影响；
+ * 下载前可读取并测速下载源，安装包请求由后端按源类型解析；
  * 接口只返回版本号与下载进度，是否「比自己新」由前端比较。
  *
  * <p>生命周期：Spring 单例 Bean。
@@ -66,7 +66,7 @@ public class UpdateController {
     }
 
     /**
-     * 读取可用的安装包下载源（GitHub 直连 + 固定镜像），不做测速。
+     * 读取可用的安装包下载源（GitCode 国内、GitHub 直连 + 固定镜像），不做测速。
      *
      * <p>前端打开更新弹窗时先拿列表占位，再调用 {@link #probeMirrors()} 填延迟。
      *
@@ -111,7 +111,7 @@ public class UpdateController {
      *
      * <p>已在下载中时直接返回当前进度；没有安装包直链时返回 failed 阶段，由前端提示手动下载。
      *
-     * @param request 下载源选择；null 或 mirror 为空表示 GitHub 直连
+     * @param request 下载源选择；null 或 mirror 为空表示自动选择当前主源
      * @return 初始下载进度
      * 副作用：写数据目录 updates 文件夹；后台线程下载并广播 SSE 进度
      */

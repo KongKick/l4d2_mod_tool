@@ -1,5 +1,6 @@
 package net.kick.bis.infrastructure.adapter.repository;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import net.kick.bis.domain.snapshot.adapter.repository.ISnapshotIndexRepository;
 import net.kick.bis.domain.snapshot.model.valobj.SnapshotSummary;
 import net.kick.bis.infrastructure.dao.mapper.SnapshotMapper;
@@ -57,7 +58,8 @@ public class SnapshotIndexRepositoryImpl implements ISnapshotIndexRepository {
 
     @Override
     public void delete(String id) {
-        snapshotMapper.deleteById(id);
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        snapshotMapper.delete(new QueryWrapper<SnapshotPO>().eq("id", id));
     }
 
     @Override

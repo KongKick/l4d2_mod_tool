@@ -38,7 +38,7 @@ public class MaintenanceRepositoryImpl implements IMaintenanceRepository {
     private static final List<String> CLEANABLE_TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task");
+            "recycle_item", "mod_identity", "download_task", "watch_later");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

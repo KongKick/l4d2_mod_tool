@@ -63,7 +63,9 @@ public class UpdateDtoConverter {
         }
         return mirrors.stream()
                 .map(mirror -> UpdateMirrorDTO.builder()
+                        .label(mirror.getLabel())
                         .url(mirror.getUrl())
+                        .direct(mirror.isDirect())
                         .latencyMs(mirror.getLatencyMs())
                         .build())
                 .toList();

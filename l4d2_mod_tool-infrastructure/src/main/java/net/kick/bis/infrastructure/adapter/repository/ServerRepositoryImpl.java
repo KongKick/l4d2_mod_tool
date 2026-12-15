@@ -102,7 +102,8 @@ public class ServerRepositoryImpl implements IServerRepository {
 
     @Override
     public void deleteServer(String id) {
-        serverMapper.deleteById(id);
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        serverMapper.delete(new QueryWrapper<ServerPO>().eq("id", id));
     }
 
     @Override
@@ -141,7 +142,7 @@ public class ServerRepositoryImpl implements IServerRepository {
 
     @Override
     public void deleteRecent(String address) {
-        recentServerMapper.deleteById(address);
+        recentServerMapper.delete(new QueryWrapper<RecentServerPO>().eq("address", address));
     }
 
     @Override

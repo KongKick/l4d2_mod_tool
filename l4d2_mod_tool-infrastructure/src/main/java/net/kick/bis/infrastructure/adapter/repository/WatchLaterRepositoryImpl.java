@@ -70,7 +70,10 @@ public class WatchLaterRepositoryImpl implements IWatchLaterRepository {
 
     @Override
     public void delete(String publishedFileId) {
-        watchLaterMapper.deleteById(publishedFileId);
+        // 不用 BaseMapper#deleteById：MyBatis-Plus 3.5.18 把 deleteById(Serializable) 实现成接口 default 方法，
+        // native image 下 MybatisMapperProxy 调用默认方法时拿不到 mapperInterface/sqlSession，会直接抛异常。
+        // 这里用等价的 QueryWrapper 删除，仍然是 @TableLogic 的逻辑删除。
+        watchLaterMapper.delete(new QueryWrapper<WatchLaterPO>().eq("published_file_id", publishedFileId));
     }
 
     @Override

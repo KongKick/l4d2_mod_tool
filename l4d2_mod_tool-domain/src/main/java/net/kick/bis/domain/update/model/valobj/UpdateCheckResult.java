@@ -1,10 +1,10 @@
 package net.kick.bis.domain.update.model.valobj;
 
 /*
- * 文件职责：「检查更新」的结果值对象，承载 GitHub 最新 Release 的版本号、页面地址、安装包与更新说明，或失败原因。
+ * 文件职责：「检查更新」的结果值对象，承载最新 Release（GitCode 优先、GitHub 回退）的版本号、页面地址、安装包与更新说明，或失败原因。
  * 所属领域：update。
  * 关键依赖：UpdateCheckStateEnum。
- * 数据流：UpdateService 请求 GitHub → 构造本对象 → 缓存 → trigger 层 Converter 转 DTO。
+ * 数据流：UpdateService 请求 GitCode（失败回退 GitHub） → 构造本对象 → 缓存 → trigger 层 Converter 转 DTO。
  */
 
 import lombok.AllArgsConstructor;
@@ -34,13 +34,13 @@ public class UpdateCheckResult implements Serializable {
     /** 检查状态：待检查 / 完成 / 失败 */
     private UpdateCheckStateEnum state;
 
-    /** GitHub 最新 Release 的 tag（如 v0.3.5）；待检查或失败时为 null */
+    /** 最新 Release 的 tag（如 v0.3.7）；待检查或失败时为 null */
     private String latestVersion;
 
     /** Release 页面地址；待检查或失败时为 null */
     private String releaseUrl;
 
-    /** 安装包文件名（如 l4d2-mod-tool_0.3.5_x64-setup.exe）；Release 未上传安装包时为 null */
+    /** 安装包文件名（如 l4d2-mod-tool_0.3.7_x64-setup.exe）；Release 未上传安装包时为 null */
     private String assetName;
 
     /** 安装包下载直链；Release 未上传安装包时为 null，此时只能去页面手动下载 */

@@ -13,13 +13,14 @@ import java.io.Serializable;
 /**
  * 安装包下载请求。
  *
- * <p>{@code mirror} 为空或 null 时走 GitHub 直连；非空时作为前缀拼到 Release 安装包直链前。
+ * <p>{@code mirror} 为空或 null 时自动选择当前主源；
+ * 非空时可以是 GitCode/GitHub 的完整直链（direct=true），也可以是 ghproxy 前缀（direct=false）。
  */
 @Data
 public class UpdateDownloadRequestDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    /** 下载源前缀，如 https://ghfast.top/；空字符串表示 GitHub 直连 */
+    /** 下载源地址；空字符串表示自动选择当前主源 */
     private String mirror;
 }

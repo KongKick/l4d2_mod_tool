@@ -91,7 +91,8 @@ public class RecycleItemRepositoryImpl implements IRecycleItemRepository {
 
     @Override
     public void delete(String id) {
-        recycleItemMapper.deleteById(id);
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        recycleItemMapper.delete(new QueryWrapper<RecycleItemPO>().eq("id", id));
     }
 
     @Override

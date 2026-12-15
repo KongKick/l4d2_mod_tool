@@ -2,6 +2,7 @@ package net.kick.bis.infrastructure.adapter.repository;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.mod.adapter.repository.IModMetaRepository;
 import net.kick.bis.domain.mod.model.entity.ModEntity;
@@ -93,7 +94,8 @@ public class ModMetaRepositoryImpl implements IModMetaRepository {
 
     @Override
     public void deleteMeta(String fileName) {
-        modMetaMapper.deleteById(key(fileName));
+        // 不用 deleteById：MP 的 deleteById(Serializable) 是接口 default 方法，native 下代理无法分发
+        modMetaMapper.delete(new QueryWrapper<ModMetaPO>().eq("file_name", key(fileName)));
     }
 
     @Override
@@ -103,8 +105,8 @@ public class ModMetaRepositoryImpl implements IModMetaRepository {
         if (from == null || to == null || from.equals(to)) {
             return;
         }
-        // 目标可能残留软删行，先物理清理避免主键冲突
-        modMetaMapper.deleteById(to);
+        // 目标位置可能有旧记录（含软删行），先清掉再改名
+        modMetaMapper.delete(new QueryWrapper<ModMetaPO>().eq("file_name", to));
         modMetaMapper.renameFileName(from, to, LocalDateTime.now());
     }
 

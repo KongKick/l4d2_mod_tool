@@ -7,11 +7,16 @@ package net.kick.bis.config;
  * 数据流：无运行时数据流；仅在 AOT 构建期生成反射元数据。
  */
 
+import net.kick.bis.api.dto.UpdateCheckResultDTO;
+import net.kick.bis.api.dto.UpdateDownloadRequestDTO;
+import net.kick.bis.api.dto.UpdateMirrorDTO;
+import net.kick.bis.api.dto.UpdateProgressDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
 import net.kick.bis.domain.conflict.model.valobj.ConflictGroup;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
+import net.kick.bis.domain.conflict.model.valobj.ConflictTextPreview;
 import net.kick.bis.domain.conflict.model.valobj.ConflictVpk;
 import net.kick.bis.domain.dataDir.model.valobj.DataDirStatus;
 import net.kick.bis.domain.download.model.valobj.DownloadDeleteResult;
@@ -52,6 +57,7 @@ import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
 import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
+import net.kick.bis.domain.watchLater.model.valobj.WatchLaterItem;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopGroup;
@@ -63,6 +69,8 @@ import net.kick.bis.domain.workshop.model.valobj.WorkshopTranslationResult;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopUpdateResult;
 
 import net.kick.bis.infrastructure.dao.ProblemScanJsonMigration;
+import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.context.annotation.Configuration;
 
@@ -112,12 +120,14 @@ import org.springframework.context.annotation.Configuration;
         // ===== BeanUtils.copyProperties 的源对象（领域 valobj） =====
         // 数据目录
         DataDirStatus.class,
-        // Agent 配置
+        // Agent 配置（BeanUtils 复制的是内部类 Agent，嵌套类必须单独登记）
         AiAgentConfigTableVO.class,
+        AiAgentConfigTableVO.Agent.class,
         // 冲突检测
         ConflictResult.class,
         ConflictGroup.class,
         ConflictVpk.class,
+        ConflictTextPreview.class,
         // 下载
         DownloadDeleteResult.class,
         DownloadTaskDetail.class,
@@ -170,10 +180,22 @@ import org.springframework.context.annotation.Configuration;
         WorkshopDetailExtras.class,
         WorkshopTranslationResult.class,
         WorkshopUpdateResult.class,
+        // 稍后再看（WatchLaterDtoConverter 用 BeanUtils 双向复制：DTO ↔ 领域对象）
+        WatchLaterItem.class,
+        // MyBatis-Plus 条件构造器：SQL 参数绑定时会反射读取 paramNameValuePairs，
+        // 漏登记在 native 下表现为 delete/update 时报 MissingReflectionRegistrationError
+        AbstractWrapper.class,
+        QueryWrapper.class,
         // 版本检查（Converter 用 BeanUtils 复制领域结果）
         UpdateCheckResult.class,
         UpdateMirror.class,
         UpdateProgress.class,
+        // 更新接口 DTO：UpdateMirrorDTO 新增 label/direct 字段，
+        // 必须显式登记，避免 native 下 Jackson 只看到旧的 url/latencyMs 两个属性
+        UpdateCheckResultDTO.class,
+        UpdateMirrorDTO.class,
+        UpdateDownloadRequestDTO.class,
+        UpdateProgressDTO.class,
 })
 public class NativeHintsConfig {
 }
