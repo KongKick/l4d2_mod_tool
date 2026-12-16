@@ -133,28 +133,65 @@ public class WorkshopImageService implements IWorkshopImageService {
      */
     private WorkshopImage load(String url, long maxBytes) {
         URI uri = validate(url);
-        String requestUrl = resizeSteamPreviewUrl(url, uri);
+        String resizedUrl = resizeSteamPreviewUrl(url, uri);
+        boolean hasResized = !resizedUrl.equals(url);
         if (isZhrImageHost(uri.getHost())) {
-            return loadZhrDirect(requestUrl, maxBytes);
-        }
-
-        String preferredIp = networkAccelerationService.preferredIpFor(requestUrl);
-        if (preferredIp != null) {
             try {
-                return loadOnce(requestUrl, preferredIp, maxBytes, url);
-            } catch (Exception e) {
-                // 优选 IP 对应的边缘节点不可用/不服务图片时，直接回退系统 DNS，避免整页缩略图全裂
-                log.warn("优选 IP 加载图片失败，回退直连: {} ({})", url, e.getMessage());
+                // 一律先取原图：GIF 动图经 CDN 缩放后可能反而膨胀甚至超时，只有原图超限才尝试缩放图
+                return loadZhrDirect(url, maxBytes);
+            } catch (AppException e) {
+                if (hasResized && isTooLarge(e, maxBytes)) {
+                    log.warn("ZHR 原始预览图超过大小上限，改用 CDN 缩放图: {}", url);
+                    return loadZhrDirect(resizedUrl, maxBytes);
+                }
+                throw e;
             }
         }
         try {
-            return loadOnce(requestUrl, null, maxBytes, url);
+            return loadSteamUrl(url, maxBytes, url);
+        } catch (AppException e) {
+            if (hasResized && isTooLarge(e, maxBytes)) {
+                log.warn("Steam 原始预览图超过大小上限，改用 CDN 缩放图: {}", url);
+                return loadSteamUrl(resizedUrl, maxBytes, url);
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * 读取一次 Steam 图片：先按当前优选 IP 尝试，失败后回退系统 DNS 直连。
+     *
+     * @param requestUrl  实际请求地址（原始地址，或原图超限时改用的缩放地址）
+     * @param maxBytes    本次允许的最大图片字节数
+     * @param originalUrl 原始图片地址，仅用于日志
+     * @return 图片二进制与类型
+     */
+    private WorkshopImage loadSteamUrl(String requestUrl, long maxBytes, String originalUrl) {
+        String preferredIp = networkAccelerationService.preferredIpFor(requestUrl);
+        if (preferredIp != null) {
+            try {
+                return loadOnce(requestUrl, preferredIp, maxBytes, originalUrl);
+            } catch (AppException e) {
+                // 大小超限属于明确结果，直接交给上层决定是否改用缩放图，不必再直连重试
+                throw e;
+            } catch (Exception e) {
+                // 优选 IP 对应的边缘节点不可用/不服务图片时，直接回退系统 DNS，避免整页缩略图全裂
+                log.warn("优选 IP 加载图片失败，回退直连: {} ({})", originalUrl, e.getMessage());
+            }
+        }
+        try {
+            return loadOnce(requestUrl, null, maxBytes, originalUrl);
         } catch (AppException e) {
             throw e;
         } catch (IOException e) {
-            log.warn("工坊图片加载失败: {} ({})", url, e.getMessage());
+            log.warn("工坊图片加载失败: {} ({})", originalUrl, e.getMessage());
             throw new AppException(ResponseCode.IO_ERROR, "图片加载失败：" + e.getMessage());
         }
+    }
+
+    /** 判断异常是否为图片超过本次大小上限 */
+    private boolean isTooLarge(AppException e, long maxBytes) {
+        return tooLarge(maxBytes).getMessage().equals(e.getMessage());
     }
 
     /**

@@ -32,7 +32,9 @@ public final class VpkTextCodec {
     /** 允许直接按文本编辑的扩展名；未列出的二进制文件不进入文本编辑器 */
     private static final Set<String> TEXT_EXTENSIONS = Set.of(
             "txt", "cfg", "res", "vmt", "nut", "nuc", "json", "vdf", "lst", "ini",
-            "xml", "lua", "js", "css", "html", "md", "bat", "script", "rad", "ent", "fgd"
+            "xml", "lua", "js", "css", "html", "md", "bat", "script", "rad", "ent", "fgd",
+            // L4D2 的 .vcd 是文本 Choreo（// Choreo version 1）脚本，可直接预览与编辑
+            "vcd"
     );
 
     private static final Charset GB18030 = Charset.forName("GB18030");

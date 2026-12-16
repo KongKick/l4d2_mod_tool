@@ -17,8 +17,14 @@ import net.kick.bis.api.dto.VpkEditFileResponseDTO;
 import net.kick.bis.api.dto.VpkEditSessionRequestDTO;
 import net.kick.bis.api.dto.VpkEditSessionResponseDTO;
 import net.kick.bis.api.dto.VpkEntryDTO;
+import net.kick.bis.api.dto.VpkNutExportRequestDTO;
+import net.kick.bis.api.dto.VpkPcfComponentDTO;
+import net.kick.bis.api.dto.VpkPcfPreviewDTO;
+import net.kick.bis.api.dto.VpkPcfPropertyDTO;
+import net.kick.bis.api.dto.VpkPcfSystemDTO;
 import net.kick.bis.api.dto.VpkTextFileDTO;
 import net.kick.bis.api.dto.VpkTextSaveRequestDTO;
+import net.kick.bis.api.dto.VpkVtfPreviewDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
@@ -69,8 +75,13 @@ import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfComponent;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfProperty;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfSystem;
 import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
 import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkVtfPreview;
 import net.kick.bis.domain.watchLater.model.valobj.WatchLaterItem;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailView;
@@ -185,6 +196,11 @@ import org.springframework.context.annotation.Configuration;
         // VPK 打包
         VpkUnpackResult.class,
         VpkPackResult.class,
+        VpkVtfPreview.class,
+        VpkPcfPreview.class,
+        VpkPcfSystem.class,
+        VpkPcfComponent.class,
+        VpkPcfProperty.class,
         // VPK 浏览 / 编辑（VpkDtoConverter 用 BeanUtils 复制领域对象）
         VpkContent.class,
         VpkContentEntry.class,
@@ -199,8 +215,14 @@ import org.springframework.context.annotation.Configuration;
         VpkEditSessionRequestDTO.class,
         VpkEditSessionResponseDTO.class,
         VpkTextSaveRequestDTO.class,
+        VpkNutExportRequestDTO.class,
         VpkEditFileResponseDTO.class,
         VpkCommitResultResponseDTO.class,
+        VpkVtfPreviewDTO.class,
+        VpkPcfPreviewDTO.class,
+        VpkPcfSystemDTO.class,
+        VpkPcfComponentDTO.class,
+        VpkPcfPropertyDTO.class,
         // 工坊
         WorkshopItem.class,
         WorkshopGroup.class,

@@ -14,19 +14,30 @@ import net.kick.bis.api.dto.VpkEditFileResponseDTO;
 import net.kick.bis.api.dto.VpkEditSessionResponseDTO;
 import net.kick.bis.api.dto.VpkEntryDTO;
 import net.kick.bis.api.dto.VpkPackResultDTO;
+import net.kick.bis.api.dto.VpkPcfComponentDTO;
+import net.kick.bis.api.dto.VpkPcfPreviewDTO;
+import net.kick.bis.api.dto.VpkPcfPropertyDTO;
+import net.kick.bis.api.dto.VpkPcfSystemDTO;
 import net.kick.bis.api.dto.VpkTextFileDTO;
 import net.kick.bis.api.dto.VpkUnpackResultDTO;
+import net.kick.bis.api.dto.VpkVtfPreviewDTO;
 import net.kick.bis.domain.vpk.model.valobj.VpkCommitResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkContent;
 import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfComponent;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfProperty;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfSystem;
 import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
 import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkVtfPreview;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -89,6 +100,64 @@ public class VpkDtoConverter {
         }
         VpkTextFileDTO dto = new VpkTextFileDTO();
         BeanUtils.copyProperties(file, dto);
+        return dto;
+    }
+
+    /** VTF 贴图预览：PNG 字节转 base64 供前端 data URL 使用 */
+    public VpkVtfPreviewDTO toVtfPreviewDTO(VpkVtfPreview preview) {
+        if (preview == null) {
+            return null;
+        }
+        VpkVtfPreviewDTO dto = new VpkVtfPreviewDTO();
+        BeanUtils.copyProperties(preview, dto);
+        dto.setImageBase64(preview.getImagePng() == null
+                ? null
+                : Base64.getEncoder().encodeToString(preview.getImagePng()));
+        return dto;
+    }
+
+    /** PCF 粒子文件预览：嵌套结构逐层转换，避免 BeanUtils 拷贝嵌套集合 */
+    public VpkPcfPreviewDTO toPcfPreviewDTO(VpkPcfPreview preview) {
+        if (preview == null) {
+            return null;
+        }
+        VpkPcfPreviewDTO dto = new VpkPcfPreviewDTO();
+        BeanUtils.copyProperties(preview, dto, "systems");
+        dto.setSystems(preview.getSystems().stream().map(this::toPcfSystemDTO).toList());
+        return dto;
+    }
+
+    private VpkPcfSystemDTO toPcfSystemDTO(VpkPcfSystem system) {
+        VpkPcfSystemDTO dto = new VpkPcfSystemDTO();
+        BeanUtils.copyProperties(system, dto,
+                "properties", "renderers", "initializers", "operators",
+                "emitters", "children", "constraints", "forces");
+        dto.setProperties(system.getProperties().stream().map(this::toPcfPropertyDTO).toList());
+        dto.setRenderers(toPcfComponents(system.getRenderers()));
+        dto.setInitializers(toPcfComponents(system.getInitializers()));
+        dto.setOperators(toPcfComponents(system.getOperators()));
+        dto.setEmitters(toPcfComponents(system.getEmitters()));
+        dto.setChildren(toPcfComponents(system.getChildren()));
+        dto.setConstraints(toPcfComponents(system.getConstraints()));
+        dto.setForces(toPcfComponents(system.getForces()));
+        return dto;
+    }
+
+    private java.util.List<VpkPcfComponentDTO> toPcfComponents(
+            java.util.List<VpkPcfComponent> components) {
+        return components.stream().map(this::toPcfComponentDTO).toList();
+    }
+
+    private VpkPcfComponentDTO toPcfComponentDTO(VpkPcfComponent component) {
+        VpkPcfComponentDTO dto = new VpkPcfComponentDTO();
+        BeanUtils.copyProperties(component, dto, "properties");
+        dto.setProperties(component.getProperties().stream().map(this::toPcfPropertyDTO).toList());
+        return dto;
+    }
+
+    private VpkPcfPropertyDTO toPcfPropertyDTO(VpkPcfProperty property) {
+        VpkPcfPropertyDTO dto = new VpkPcfPropertyDTO();
+        BeanUtils.copyProperties(property, dto);
         return dto;
     }
 

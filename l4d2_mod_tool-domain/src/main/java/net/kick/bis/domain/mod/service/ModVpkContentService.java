@@ -13,7 +13,9 @@ import net.kick.bis.domain.vpk.model.valobj.VpkContent;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfPreview;
 import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
+import net.kick.bis.domain.vpk.model.valobj.VpkVtfPreview;
 import net.kick.bis.domain.vpk.service.IVpkContentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -52,6 +54,16 @@ public class ModVpkContentService implements IModVpkContentService {
     }
 
     @Override
+    public VpkVtfPreview vtf(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.vtf(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
+    public VpkPcfPreview pcf(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.pcf(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
     public VpkEditSessionInfo beginEdit(String addonDir, String fileName) throws IOException {
         return vpkContentService.beginEdit(resolve(addonDir, fileName));
     }
@@ -67,6 +79,16 @@ public class ModVpkContentService implements IModVpkContentService {
     }
 
     @Override
+    public VpkVtfPreview readEditVtf(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditVtf(sessionId, entryPath);
+    }
+
+    @Override
+    public VpkPcfPreview readEditPcf(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditPcf(sessionId, entryPath);
+    }
+
+    @Override
     public VpkEditFileInfo writeEditText(String sessionId, String entryPath,
                                          String content, String encoding, String newline) throws IOException {
         return vpkContentService.writeEditText(sessionId, entryPath, content, encoding, newline);
@@ -76,6 +98,12 @@ public class ModVpkContentService implements IModVpkContentService {
     public VpkEditFileInfo replaceEditFile(String sessionId, String entryPath,
                                            InputStream input, long size) throws IOException {
         return vpkContentService.replaceEditFile(sessionId, entryPath, input, size);
+    }
+
+    @Override
+    public String exportNut(String addonDir, String fileName, String sessionId,
+                            String entryPath, String targetPath) throws IOException {
+        return vpkContentService.exportNut(resolve(addonDir, fileName), sessionId, entryPath, targetPath);
     }
 
     @Override

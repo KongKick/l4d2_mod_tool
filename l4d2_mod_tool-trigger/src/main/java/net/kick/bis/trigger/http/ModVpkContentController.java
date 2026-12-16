@@ -13,8 +13,11 @@ import net.kick.bis.api.dto.VpkContentResponseDTO;
 import net.kick.bis.api.dto.VpkEditFileResponseDTO;
 import net.kick.bis.api.dto.VpkEditSessionRequestDTO;
 import net.kick.bis.api.dto.VpkEditSessionResponseDTO;
+import net.kick.bis.api.dto.VpkNutExportRequestDTO;
+import net.kick.bis.api.dto.VpkPcfPreviewDTO;
 import net.kick.bis.api.dto.VpkTextFileDTO;
 import net.kick.bis.api.dto.VpkTextSaveRequestDTO;
+import net.kick.bis.api.dto.VpkVtfPreviewDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.mod.service.IModVpkContentService;
 import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
@@ -52,7 +55,7 @@ import java.io.InputStream;
 @RequestMapping("/api/v1/mods/vpk")
 public class ModVpkContentController {
 
-    private static final int DEFAULT_PREVIEW_BYTES = 8 * 1024 * 1024;
+    private static final int DEFAULT_PREVIEW_BYTES = 32 * 1024 * 1024;
     private static final int DEFAULT_TEXT_BYTES = 256 * 1024;
 
     @Autowired
@@ -130,6 +133,68 @@ public class ModVpkContentController {
         String addonDir = addonDirResolver.require().toString();
         return Response.success(vpkDtoConverter.toTextFileDTO(
                 modVpkContentService.text(addonDir, fileName, path, maxBytes)));
+    }
+
+    /**
+     * 解析 .vtf 贴图并解码为 PNG 预览。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径
+     * @return 贴图元信息与 base64 PNG；格式不支持时 decodable=false 并给出原因
+     */
+    @GetMapping("/vtf")
+    public Response<VpkVtfPreviewDTO> vtf(@RequestParam("fileName") String fileName,
+                                          @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toVtfPreviewDTO(
+                modVpkContentService.vtf(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中的 .vtf（工作区有替换时优先替换后的版本）并解码预览。
+     */
+    @GetMapping("/edit-session/{sessionId}/vtf")
+    public Response<VpkVtfPreviewDTO> readEditVtf(@PathVariable("sessionId") String sessionId,
+                                                  @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toVtfPreviewDTO(
+                modVpkContentService.readEditVtf(sessionId, path)));
+    }
+
+    /**
+     * 解析 .pcf 粒子文件并返回只读结构预览。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径
+     * @return DMX 版本、粒子系统及其组件/属性；无法解析时 decodable=false 并给出原因
+     */
+    @GetMapping("/pcf")
+    public Response<VpkPcfPreviewDTO> pcf(@RequestParam("fileName") String fileName,
+                                          @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toPcfPreviewDTO(
+                modVpkContentService.pcf(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中的 .pcf（工作区有替换时优先替换后的版本）并返回只读结构预览。
+     */
+    @GetMapping("/edit-session/{sessionId}/pcf")
+    public Response<VpkPcfPreviewDTO> readEditPcf(@PathVariable("sessionId") String sessionId,
+                                                  @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toPcfPreviewDTO(
+                modVpkContentService.readEditPcf(sessionId, path)));
     }
 
     /**
@@ -233,6 +298,27 @@ public class ModVpkContentController {
         }
         return Response.success(vpkDtoConverter.toCommitResultDTO(
                 modVpkContentService.commit(sessionId)));
+    }
+
+    /**
+     * 把 .nuc 脚本解密后另存为 .nut 源码文件。
+     *
+     * <p>只读 VPK 或编辑会话工作区，不修改 VPK 本身；目标路径由桌面端保存对话框选择。
+     *
+     * @return 写入的文件绝对路径；参数缺失返回 0002
+     * 异常：路径不是 .nut 或条目不是 .nuc 转 0002，目录不存在转 0002/0001
+     * 副作用：覆盖写入目标文件
+     */
+    @PostMapping("/export-nut")
+    public Response<String> exportNut(@RequestBody VpkNutExportRequestDTO request) throws IOException {
+        if (request == null || isBlank(request.getFileName()) || isBlank(request.getPath())
+                || isBlank(request.getTargetPath())) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                    "文件名、内部路径和导出路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(modVpkContentService.exportNut(addonDir, request.getFileName(),
+                request.getSessionId(), request.getPath(), request.getTargetPath()));
     }
 
     /**

@@ -15,12 +15,17 @@ import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
+import net.kick.bis.domain.vpk.model.valobj.VpkPcfPreview;
 import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
+import net.kick.bis.domain.vpk.model.valobj.VpkVtfPreview;
 import net.kick.bis.domain.vpk.service.support.VpkArchive;
 import net.kick.bis.domain.vpk.service.support.VpkContentTypes;
 import net.kick.bis.domain.vpk.service.support.VpkEditSession;
+import net.kick.bis.domain.vpk.service.support.VpkNucCodec;
+import net.kick.bis.domain.vpk.service.support.VpkPcfDecoder;
 import net.kick.bis.domain.vpk.service.support.VpkRewriter;
 import net.kick.bis.domain.vpk.service.support.VpkTextCodec;
+import net.kick.bis.domain.vpk.service.support.VpkVtfDecoder;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -28,6 +33,7 @@ import java.io.InputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -57,11 +63,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public class VpkContentService implements IVpkContentService {
 
     private static final int MAX_ENTRIES = 20_000;
-    private static final int MAX_PREVIEW_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_PREVIEW_BYTES = 32 * 1024 * 1024;
     private static final long MAX_EDIT_BYTES = 8L * 1024 * 1024;
     /** 导入替换允许的单文件上限；VPK 本身不整体加载，只有被替换文件落工作区。 */
     private static final long MAX_REPLACE_BYTES = 256L * 1024 * 1024;
     private static final long SESSION_TTL_MS = 2L * 60 * 60 * 1000;
+    /** 探测 .nuc 是密文还是明文时最多读取的开头字节数 */
+    private static final int NUC_PROBE_BYTES = 4096;
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private final Map<String, VpkEditSession> sessions = new ConcurrentHashMap<>();
@@ -111,7 +119,38 @@ public class VpkContentService implements IVpkContentService {
             VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
             long total = VpkArchive.totalSize(entry);
             byte[] data = archive.read(entry, limit);
-            return VpkTextCodec.decode(entry.path(), data, data.length < total, total);
+            boolean truncated = data.length < total;
+            if (VpkNucCodec.isNuc(entry.path()) && VpkNucCodec.isEncrypted(data)) {
+                // 预览截断时残块不是完整密文，只保留完整块解出的明文
+                data = truncated ? VpkNucCodec.decryptPrefix(data) : VpkNucCodec.decrypt(data);
+            }
+            return VpkTextCodec.decode(entry.path(), data, truncated, total);
+        }
+    }
+
+    @Override
+    public VpkVtfPreview vtf(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            if (total > MAX_PREVIEW_BYTES) {
+                throw new IllegalArgumentException("贴图超过 32MB，暂不支持预览");
+            }
+            byte[] data = archive.read(entry);
+            return VpkVtfDecoder.decode(entry.path(), data);
+        }
+    }
+
+    @Override
+    public VpkPcfPreview pcf(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            if (total > MAX_PREVIEW_BYTES) {
+                throw new IllegalArgumentException("粒子文件超过 32MB，暂不支持预览");
+            }
+            byte[] data = archive.read(entry);
+            return VpkPcfDecoder.decode(entry.path(), data);
         }
     }
 
@@ -145,7 +184,7 @@ public class VpkContentService implements IVpkContentService {
                     throw new IllegalArgumentException("文件超过 8MB，暂不支持在编辑器内修改");
                 }
                 byte[] data = Files.readAllBytes(overlay);
-                return VpkTextCodec.decode(entryPath, data, false, total);
+                return VpkTextCodec.decode(entryPath, decryptIfNuc(entryPath, data), false, total);
             }
             try (VpkArchive archive = VpkArchive.open(session.source())) {
                 VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
@@ -154,7 +193,7 @@ public class VpkContentService implements IVpkContentService {
                     throw new IllegalArgumentException("文件超过 8MB，暂不支持在编辑器内修改");
                 }
                 byte[] data = archive.read(entry);
-                return VpkTextCodec.decode(entry.path(), data, false, total);
+                return VpkTextCodec.decode(entry.path(), decryptIfNuc(entry.path(), data), false, total);
             }
         }
     }
@@ -187,6 +226,54 @@ public class VpkContentService implements IVpkContentService {
     }
 
     @Override
+    public VpkVtfPreview readEditVtf(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("贴图超过 32MB，暂不支持预览");
+                }
+                return VpkVtfDecoder.decode(entryPath, Files.readAllBytes(overlay));
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("贴图超过 32MB，暂不支持预览");
+                }
+                return VpkVtfDecoder.decode(entry.path(), archive.read(entry));
+            }
+        }
+    }
+
+    @Override
+    public VpkPcfPreview readEditPcf(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("粒子文件超过 32MB，暂不支持预览");
+                }
+                return VpkPcfDecoder.decode(entryPath, Files.readAllBytes(overlay));
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("粒子文件超过 32MB，暂不支持预览");
+                }
+                return VpkPcfDecoder.decode(entry.path(), archive.read(entry));
+            }
+        }
+    }
+
+    @Override
     public VpkEditFileInfo writeEditText(String sessionId, String entryPath,
                                          String content, String encoding, String newline) throws IOException {
         VpkEditSession session = requireSession(sessionId);
@@ -194,16 +281,123 @@ public class VpkContentService implements IVpkContentService {
             session.touch();
             requireTextPath(entryPath);
             String canonicalPath;
+            boolean encryptNuc = false;
             try (VpkArchive archive = VpkArchive.open(session.source())) {
-                canonicalPath = requireEmbedded(archive, entryPath).path();
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                canonicalPath = entry.path();
+                if (VpkNucCodec.isNuc(canonicalPath)) {
+                    encryptNuc = shouldEncryptNuc(session, archive, entry);
+                }
             }
             byte[] data = VpkTextCodec.encode(content, encoding, newline);
             if (data.length > MAX_EDIT_BYTES) {
                 throw new IllegalArgumentException("修改后的文件超过 8MB，暂不支持保存");
             }
+            if (encryptNuc) {
+                // .nuc 工作区文件始终保持密文形态，提交重建时直接写回原 VPK
+                data = VpkNucCodec.encrypt(data);
+            }
             long size = session.put(canonicalPath, data);
             return new VpkEditFileInfo(canonicalPath, size, session.dirtyCount());
         }
+    }
+
+    @Override
+    public String exportNut(Path vpkPath, String sessionId, String entryPath, String targetPath)
+            throws IOException {
+        if (!VpkNucCodec.isNuc(entryPath)) {
+            throw new IllegalArgumentException("只有 .nuc 脚本可以导出为 .nut");
+        }
+        Path target = requireNutTarget(targetPath);
+        byte[] plain = decryptIfNuc(entryPath, readForExport(vpkPath, sessionId, entryPath));
+        try {
+            Files.write(target, plain);
+        } catch (IOException e) {
+            throw new IOException("写入 .nut 文件失败：" + e.getMessage(), e);
+        }
+        return target.toAbsolutePath().toString();
+    }
+
+    /** 校验导出目标：必须是 .nut 文件且所在目录已存在 */
+    private Path requireNutTarget(String targetPath) {
+        if (targetPath == null || targetPath.isBlank()) {
+            throw new IllegalArgumentException("导出路径不能为空");
+        }
+        Path target = Paths.get(targetPath.trim());
+        String fileName = target.getFileName() == null ? "" : target.getFileName().toString();
+        if (!VpkNucCodec.isNut(fileName)) {
+            throw new IllegalArgumentException("只支持导出为 .nut 文件");
+        }
+        Path parent = target.toAbsolutePath().getParent();
+        if (parent == null || !Files.isDirectory(parent)) {
+            throw new IllegalStateException("目标目录不存在：" + parent);
+        }
+        return target;
+    }
+
+    /**
+     * 读取导出用的原始字节：有编辑会话且该条目已改过时取工作区版本（可能是密文），
+     * 否则从 VPK 归档读取。
+     */
+    private byte[] readForExport(Path vpkPath, String sessionId, String entryPath) throws IOException {
+        if (sessionId != null && !sessionId.isBlank()) {
+            VpkEditSession session = requireSession(sessionId);
+            synchronized (session) {
+                session.touch();
+                Path overlay = session.overlay(entryPath);
+                if (overlay != null) {
+                    if (Files.size(overlay) > MAX_EDIT_BYTES) {
+                        throw new IllegalArgumentException("文件超过 8MB，暂不支持导出");
+                    }
+                    return Files.readAllBytes(overlay);
+                }
+                try (VpkArchive archive = VpkArchive.open(session.source())) {
+                    return readFullForExport(archive, entryPath);
+                }
+            }
+        }
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            return readFullForExport(archive, entryPath);
+        }
+    }
+
+    private byte[] readFullForExport(VpkArchive archive, String entryPath) throws IOException {
+        VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+        long total = VpkArchive.totalSize(entry);
+        if (total > MAX_EDIT_BYTES) {
+            throw new IllegalArgumentException("文件超过 8MB，暂不支持导出");
+        }
+        return archive.read(entry);
+    }
+
+    /** .nuc 文本读取前自动解密；明文 .nuc 或非 .nuc 原样返回 */
+    private static byte[] decryptIfNuc(String path, byte[] data) {
+        if (!VpkNucCodec.isNuc(path) || !VpkNucCodec.isEncrypted(data)) {
+            return data;
+        }
+        return VpkNucCodec.decrypt(data);
+    }
+
+    /**
+     * 判断 .nuc 写回工作区时是否要加密：原条目是密文就继续保持密文；
+     * 明文 .nuc（作者把 .nut 直接改名）保持明文；既不像文本也解不出文本的按密文处理。
+     */
+    private boolean shouldEncryptNuc(VpkEditSession session, VpkArchive archive, VpkArchive.Entry entry)
+            throws IOException {
+        byte[] probe;
+        Path overlay = session.overlay(entry.path());
+        if (overlay != null) {
+            try (InputStream input = Files.newInputStream(overlay)) {
+                probe = input.readNBytes(NUC_PROBE_BYTES);
+            }
+        } else {
+            long total = VpkArchive.totalSize(entry);
+            probe = archive.read(entry, (int) Math.min(total, NUC_PROBE_BYTES));
+        }
+        if (VpkNucCodec.isEncrypted(probe)) {
+            return true;
+        }
+        return !VpkNucCodec.looksLikeText(probe);
     }
 
     @Override

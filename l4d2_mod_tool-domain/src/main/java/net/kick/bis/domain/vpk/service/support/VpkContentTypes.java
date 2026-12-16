@@ -30,9 +30,12 @@ public final class VpkContentTypes {
             case "png" -> "image/png";
             case "gif" -> "image/gif";
             case "bmp" -> "image/bmp";
+            case "wav" -> "audio/wav";
+            case "mp3" -> "audio/mpeg";
+            case "ogg" -> "audio/ogg";
             case "json" -> "application/json";
             case "txt", "cfg", "res", "vmt", "nut", "nuc", "vdf", "lst", "ini",
-                    "xml", "lua", "js", "css", "html", "md", "bat", "script" ->
+                    "xml", "lua", "js", "css", "html", "md", "bat", "script", "vcd" ->
                     "text/plain; charset=utf-8";
             default -> "application/octet-stream";
         };
