@@ -153,6 +153,12 @@
                                   但本项目未引入这些依赖；允许不完整 classpath，避免 native 分析阶段失败。
                                 -->
                                 <buildArg>--allow-incomplete-classpath</buildArg>
+                                <!--
+                                  VPK 文本预览/编辑需要 GB18030/GBK（社区 Mod 常见 ANSI 编码）。
+                                  Native Image 默认只打包部分 charset，不加该参数会在 native 下
+                                  Charset.forName("GB18030") 抛 UnsupportedCharsetException。
+                                -->
+                                <buildArg>-H:+AddAllCharsets</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>

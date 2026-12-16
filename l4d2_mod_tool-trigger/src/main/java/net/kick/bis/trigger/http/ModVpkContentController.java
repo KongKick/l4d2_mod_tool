@@ -1,0 +1,253 @@
+package net.kick.bis.trigger.http;
+
+/*
+ * 文件职责：Mod VPK「浏览内容」与编辑会话 HTTP 接口。
+ * 所属层：trigger / 接口层，只做参数校验、调用领域服务与返回统一 Response。
+ * 关键依赖：AddonDirResolver、IModVpkContentService、VpkDtoConverter。
+ * 数据流：fileName → AddonDirResolver 配置目录 → mod 领域定位 VPK → vpk 领域读取/编辑 → DTO。
+ * 边界：Controller 不接受磁盘绝对路径；编辑接口只接受 fileName + VPK 内部 path。
+ */
+
+import net.kick.bis.api.dto.VpkCommitResultResponseDTO;
+import net.kick.bis.api.dto.VpkContentResponseDTO;
+import net.kick.bis.api.dto.VpkEditFileResponseDTO;
+import net.kick.bis.api.dto.VpkEditSessionRequestDTO;
+import net.kick.bis.api.dto.VpkEditSessionResponseDTO;
+import net.kick.bis.api.dto.VpkTextFileDTO;
+import net.kick.bis.api.dto.VpkTextSaveRequestDTO;
+import net.kick.bis.api.response.Response;
+import net.kick.bis.domain.mod.service.IModVpkContentService;
+import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
+import net.kick.bis.domain.vpk.service.support.VpkContentTypes;
+import net.kick.bis.trigger.http.converter.VpkDtoConverter;
+import net.kick.bis.trigger.http.support.AddonDirResolver;
+import net.kick.bis.types.enums.ResponseCode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * Mod VPK 内容接口。
+ *
+ * <p>生命周期：Spring 单例（@RestController），无请求级状态。
+ * 线程安全：依赖的领域服务负责编辑会话的并发控制。
+ * 持有的可变状态：无。
+ */
+@RestController
+@RequestMapping("/api/v1/mods/vpk")
+public class ModVpkContentController {
+
+    private static final int DEFAULT_PREVIEW_BYTES = 8 * 1024 * 1024;
+    private static final int DEFAULT_TEXT_BYTES = 256 * 1024;
+
+    @Autowired
+    private IModVpkContentService modVpkContentService;
+
+    @Autowired
+    private VpkDtoConverter vpkDtoConverter;
+
+    @Autowired
+    private AddonDirResolver addonDirResolver;
+
+    /**
+     * 读取 VPK 目录树摘要。
+     *
+     * @param fileName Mod 文件名
+     * @return 版本、统计、可编辑性与扁平条目列表
+     * 副作用：只读 VPK，不创建临时目录
+     */
+    @GetMapping("/entries")
+    public Response<VpkContentResponseDTO> entries(@RequestParam("fileName") String fileName)
+            throws IOException {
+        if (isBlank(fileName)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toContentResponseDTO(
+                modVpkContentService.content(addonDir, fileName)));
+    }
+
+    /**
+     * 读取条目开头一段原始字节，用于图片/二进制预览。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径
+     * @param maxBytes 最多返回字节数
+     * @return 原始字节与按扩展名推断的 Content-Type
+     * 副作用：只读 VPK，不写临时文件
+     */
+    @GetMapping("/file")
+    public ResponseEntity<byte[]> file(@RequestParam("fileName") String fileName,
+                                       @RequestParam("path") String path,
+                                       @RequestParam(value = "maxBytes", defaultValue = "" + DEFAULT_PREVIEW_BYTES)
+                                       int maxBytes) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return ResponseEntity.badRequest().build();
+        }
+        String addonDir = addonDirResolver.require().toString();
+        VpkFileData data = modVpkContentService.file(addonDir, fileName, path, maxBytes);
+        if (data == null || data.getData() == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(VpkContentTypes.detect(path)))
+                .cacheControl(CacheControl.noStore())
+                .body(data.getData());
+    }
+
+    /**
+     * 读取文本条目并解码，供只读预览。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径
+     * @param maxBytes 最多读取字节数
+     * @return 文本、编码、换行方式
+     * 副作用：只读 VPK
+     */
+    @GetMapping("/text")
+    public Response<VpkTextFileDTO> text(@RequestParam("fileName") String fileName,
+                                         @RequestParam("path") String path,
+                                         @RequestParam(value = "maxBytes", defaultValue = "" + DEFAULT_TEXT_BYTES)
+                                         int maxBytes) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toTextFileDTO(
+                modVpkContentService.text(addonDir, fileName, path, maxBytes)));
+    }
+
+    /**
+     * 创建写时复制编辑会话；不可编辑时返回 editable=false 与原因。
+     */
+    @PostMapping("/edit-session")
+    public Response<VpkEditSessionResponseDTO> beginEdit(@RequestBody VpkEditSessionRequestDTO request)
+            throws IOException {
+        if (request == null || isBlank(request.getFileName())) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toEditSessionDTO(
+                modVpkContentService.beginEdit(addonDir, request.getFileName())));
+    }
+
+    /**
+     * 读取编辑会话中的文本；若工作区已有修改，返回工作区版本。
+     */
+    @GetMapping("/edit-session/{sessionId}/text")
+    public Response<VpkTextFileDTO> readEditText(@PathVariable("sessionId") String sessionId,
+                                                 @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toTextFileDTO(
+                modVpkContentService.readEditText(sessionId, path)));
+    }
+
+    /**
+     * 读取编辑会话中的原始字节；工作区已有替换时优先返回替换后的内容。
+     *
+     * <p>用于图片/二进制文件导入替换后的即时预览，不修改原 VPK。
+     */
+    @GetMapping("/edit-session/{sessionId}/file")
+    public ResponseEntity<byte[]> readEditFile(@PathVariable("sessionId") String sessionId,
+                                               @RequestParam("path") String path,
+                                               @RequestParam(value = "maxBytes", defaultValue = "" + DEFAULT_PREVIEW_BYTES)
+                                               int maxBytes) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return ResponseEntity.badRequest().build();
+        }
+        VpkFileData data = modVpkContentService.readEditFile(sessionId, path, maxBytes);
+        if (data == null || data.getData() == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(VpkContentTypes.detect(path)))
+                .cacheControl(CacheControl.noStore())
+                .body(data.getData());
+    }
+
+    /**
+     * 导入本地文件替换 VPK 内已有条目。
+     *
+     * <p>只写入编辑会话工作区，不立即修改原 VPK；用户点击“保存到 VPK”后才统一重建。
+     * 首版仍限定 v1 单卷、已有且内嵌的条目；新增文件、外部卷和批量替换不在本次范围。
+     */
+    @PostMapping(value = "/edit-session/{sessionId}/binary",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Response<VpkEditFileResponseDTO> replaceBinary(
+            @PathVariable("sessionId") String sessionId,
+            @RequestParam("path") String path,
+            @RequestPart("file") MultipartFile file) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        if (file == null) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "请选择要替换的文件");
+        }
+        try (InputStream input = file.getInputStream()) {
+            return Response.success(vpkDtoConverter.toEditFileDTO(
+                    modVpkContentService.replaceEditFile(sessionId, path, input, file.getSize())));
+        }
+    }
+
+    /**
+     * 把编辑器内容写回会话工作区；此时不修改原 VPK，后续由 commit 统一保存。
+     */
+    @PutMapping("/edit-session/{sessionId}/text")
+    public Response<VpkEditFileResponseDTO> saveEditText(@PathVariable("sessionId") String sessionId,
+                                                         @RequestParam("path") String path,
+                                                         @RequestBody VpkTextSaveRequestDTO request)
+            throws IOException {
+        if (isBlank(sessionId) || isBlank(path) || request == null || request.getContent() == null) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话、路径或内容不能为空");
+        }
+        return Response.success(vpkDtoConverter.toEditFileDTO(
+                modVpkContentService.writeEditText(sessionId, path, request.getContent(),
+                        request.getEncoding(), request.getNewline())));
+    }
+
+    /**
+     * 把工作区脏文件流式重建回 VPK，备份后原子替换原文件。
+     */
+    @PostMapping("/edit-session/{sessionId}/commit")
+    public Response<VpkCommitResultResponseDTO> commit(@PathVariable("sessionId") String sessionId)
+            throws IOException {
+        if (isBlank(sessionId)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 不能为空");
+        }
+        return Response.success(vpkDtoConverter.toCommitResultDTO(
+                modVpkContentService.commit(sessionId)));
+    }
+
+    /**
+     * 放弃编辑会话并删除工作区临时目录。
+     */
+    @DeleteMapping("/edit-session/{sessionId}")
+    public Response<Boolean> cancel(@PathVariable("sessionId") String sessionId) {
+        if (isBlank(sessionId)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 不能为空");
+        }
+        modVpkContentService.cancel(sessionId);
+        return Response.success(true);
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+}

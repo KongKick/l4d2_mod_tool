@@ -14,6 +14,7 @@ import net.kick.bis.types.common.StrConstants;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -52,8 +53,8 @@ public final class VpkArchive implements Closeable {
     private static final int ARCHIVE_INDEX_EMBEDDED = 0x7FFF;
     private static final int MAX_TREE_SIZE = 64 * 1024 * 1024;
 
-    /** 单个文件条目：内部路径 + 数据定位信息 + 内联 preload 数据 */
-    public record Entry(String path, int archiveIndex, long offset, int length, byte[] preload) {
+    /** 单个文件条目：内部路径 + 数据定位信息 + 原始 CRC + 内联 preload 数据 */
+    public record Entry(String path, long crc32, int archiveIndex, long offset, int length, byte[] preload) {
     }
 
     private final RandomAccessFile raf;
@@ -139,9 +140,9 @@ public final class VpkArchive implements Closeable {
         if (path == null || path.isBlank()) {
             return null;
         }
-        String normalized = path.replace('\\', '/').trim().toLowerCase(Locale.ROOT);
+        String normalized = path.replace(StrConstants.BACKSLASH, StrConstants.SLASH).trim().toLowerCase(Locale.ROOT);
         for (Entry entry : entries) {
-            if (entry.path().replace('\\', '/').toLowerCase(Locale.ROOT).equals(normalized)) {
+            if (entry.path().replace(StrConstants.BACKSLASH, StrConstants.SLASH).toLowerCase(Locale.ROOT).equals(normalized)) {
                 return entry;
             }
         }
@@ -173,6 +174,112 @@ public final class VpkArchive implements Closeable {
         System.arraycopy(preload, 0, all, 0, preload.length);
         System.arraycopy(body, 0, all, preload.length, body.length);
         return all;
+    }
+
+    /**
+     * 只读取条目开头的一段内容，用于文本/图片预览。
+     *
+     * <p>读取上限包含 preload 与数据段，不会为了预览把几十 MB 的条目整块读入内存。
+     *
+     * @param entry    目录树中的条目
+     * @param maxBytes 本次最多返回的字节数
+     * @return 最多 maxBytes 字节；外部归档（archiveIndex 非 0x7FFF）返回 null
+     * @throws IOException 读取文件失败或 maxBytes 为负数时抛出
+     * 副作用：改变 raf 文件指针并读取磁盘，不修改文件。
+     */
+    public byte[] read(Entry entry, int maxBytes) throws IOException {
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("读取上限不能为负数");
+        }
+        if (entry.archiveIndex() != ARCHIVE_INDEX_EMBEDDED) {
+            return null;
+        }
+        long total = totalSize(entry);
+        int limit = (int) Math.min(total, maxBytes);
+        byte[] result = new byte[limit];
+        int cursor = 0;
+        byte[] preload = entry.preload();
+        if (preload.length > 0 && cursor < limit) {
+            int count = Math.min(preload.length, limit);
+            System.arraycopy(preload, 0, result, 0, count);
+            cursor = count;
+        }
+        int bodyBytes = limit - cursor;
+        if (bodyBytes > 0) {
+            raf.seek(dataSectionStart + entry.offset());
+            raf.readFully(result, cursor, bodyBytes);
+        }
+        return result;
+    }
+
+    /**
+     * 把条目内容流式写入输出流（preload + 数据段），用于重建 VPK 时复制未修改条目。
+     *
+     * @param entry 目录树中的条目
+     * @param out   目标输出流
+     * @throws IOException 条目属于外部归档、读取失败或写出失败时抛出
+     * 副作用：改变 raf 文件指针并向 out 写入字节，不修改源文件。
+     */
+    public void copyTo(Entry entry, OutputStream out) throws IOException {
+        if (entry.archiveIndex() != ARCHIVE_INDEX_EMBEDDED) {
+            throw new IOException("外部归档条目无法直接复制：" + entry.path());
+        }
+        byte[] preload = entry.preload();
+        if (preload.length > 0) {
+            out.write(preload);
+        }
+        if (entry.length() <= 0) {
+            return;
+        }
+        raf.seek(dataSectionStart + entry.offset());
+        byte[] buffer = new byte[1024 * 1024];
+        int remaining = entry.length();
+        while (remaining > 0) {
+            int count = Math.min(buffer.length, remaining);
+            raf.readFully(buffer, 0, count);
+            out.write(buffer, 0, count);
+            remaining -= count;
+        }
+    }
+
+    /** @return 条目完整内容长度（preload + 数据段） */
+    public static long totalSize(Entry entry) {
+        return (long) entry.preload().length + entry.length();
+    }
+
+    /**
+     * 只把数据段正文写入输出流，不写 preload；用于重建时按原 offset 共享数据块。
+     *
+     * @param entry  数据块起点所在的条目
+     * @param out    目标输出流
+     * @param length 需要复制的数据段长度（可以大于该条目的 length，用于共享块取最大长度）
+     * @throws IOException 外部归档、读取失败或写出失败时抛出
+     * 副作用：改变 raf 文件指针并向 out 写入字节，不修改源文件。
+     */
+    public void copyDataTo(Entry entry, OutputStream out, long length) throws IOException {
+        if (entry.archiveIndex() != ARCHIVE_INDEX_EMBEDDED) {
+            throw new IOException("外部归档条目无法直接复制：" + entry.path());
+        }
+        if (length < 0) {
+            throw new IllegalArgumentException("复制长度不能为负数");
+        }
+        if (length == 0) {
+            return;
+        }
+        raf.seek(dataSectionStart + entry.offset());
+        byte[] buffer = new byte[1024 * 1024];
+        long remaining = length;
+        while (remaining > 0) {
+            int count = (int) Math.min(buffer.length, remaining);
+            raf.readFully(buffer, 0, count);
+            out.write(buffer, 0, count);
+            remaining -= count;
+        }
+    }
+
+    /** @return 条目是否存放在当前 VPK 内（非外部归档） */
+    public static boolean isEmbedded(Entry entry) {
+        return entry.archiveIndex() == ARCHIVE_INDEX_EMBEDDED;
     }
 
     /** 关闭底层文件句柄；重复关闭无额外操作。 */
@@ -216,6 +323,7 @@ public final class VpkArchive implements Closeable {
                         int entryStart = i;
                         // 条目固定区 18 字节：crc(4) 之后依次 preloadLen(2)、archiveIndex(2)、offset(4)、length(4)；
                         // 固定区后紧跟 preloadLen 字节的内联数据（已内嵌在目录树里，无需再读数据段）
+                        long crc32 = u32(tree, entryStart);
                         int preloadLen = u16(tree, entryStart + 4);
                         int archiveIndex = u16(tree, entryStart + 6);
                         long offset = u32(tree, entryStart + 8);
@@ -226,7 +334,7 @@ public final class VpkArchive implements Closeable {
                         }
                         i += ENTRY_FIXED_SIZE + preloadLen;
 
-                        entries.add(new Entry(buildFullPath(dir, name, ext), archiveIndex, offset, length, preload));
+                        entries.add(new Entry(buildFullPath(dir, name, ext), crc32, archiveIndex, offset, length, preload));
                     }
                 }
             }

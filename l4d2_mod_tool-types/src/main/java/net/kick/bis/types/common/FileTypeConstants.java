@@ -80,6 +80,13 @@ public final class FileTypeConstants {
 
     private final static String SW = "sw";
 
+    private final static String BIN = "bin";
+
+    public static String bin() {
+        return StrConstants.DOT + BIN;
+    }
+
+
     public static String part() {
         return StrConstants.DOT + PART;
     }

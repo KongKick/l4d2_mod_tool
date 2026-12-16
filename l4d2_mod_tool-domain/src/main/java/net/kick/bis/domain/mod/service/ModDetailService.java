@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.mod.model.entity.ModEntity;
 import net.kick.bis.domain.mod.model.valobj.ModDetail;
 import net.kick.bis.domain.mod.model.valobj.ModMeta;
+import net.kick.bis.domain.mod.service.support.ModFileLocator;
 import net.kick.bis.domain.vpk.model.valobj.VpkDetail;
 import net.kick.bis.domain.vpk.model.valobj.VpkSummary;
 import net.kick.bis.domain.vpk.service.support.VpkDetailReader;
@@ -46,12 +47,12 @@ public class ModDetailService implements IModDetailService {
 
     @Override
     public ModDetail detail(String addonDir, String fileName) {
-        requireSafeFileName(fileName);
+        ModFileLocator.requireSafeFileName(fileName);
         Path root = Paths.get(addonDir);
         if (!Files.isDirectory(root)) {
             throw new IllegalArgumentException("addons 目录无效：" + addonDir);
         }
-        Path filePath = locate(root, fileName);
+        Path filePath = ModFileLocator.locate(root, fileName);
         ModLocationEnum location = resolveLocation(root, filePath);
 
         ModEntity mod = new ModEntity(fileName, filePath.toAbsolutePath().toString(), location);
@@ -83,12 +84,12 @@ public class ModDetailService implements IModDetailService {
 
     @Override
     public byte[] preview(String addonDir, String fileName) {
-        requireSafeFileName(fileName);
+        ModFileLocator.requireSafeFileName(fileName);
         Path root = Paths.get(addonDir);
         if (!Files.isDirectory(root)) {
             throw new IllegalArgumentException("addons 目录无效：" + addonDir);
         }
-        Path filePath = locate(root, fileName);
+        Path filePath = ModFileLocator.locate(root, fileName);
         try {
             return VpkDetailReader.readPreviewBytes(filePath);
         } catch (IOException e) {
@@ -123,33 +124,6 @@ public class ModDetailService implements IModDetailService {
             return null;
         }
         return "https://steamcommunity.com/sharedfiles/filedetails/?id=" + id;
-    }
-
-    /** 文件名只允许 base name，避免通过 ../ 或分隔符访问 addons 目录之外的文件 */
-    private static void requireSafeFileName(String fileName) {
-        if (fileName == null || fileName.isBlank()) {
-            throw new IllegalArgumentException("文件名为空");
-        }
-        if (fileName.contains("/") || fileName.contains("\\") || fileName.contains("..")) {
-            throw new IllegalArgumentException("非法文件名：" + fileName);
-        }
-    }
-
-    /** 依次在根目录、disabled、workshop 中查找；找不到时抛 IllegalArgumentException */
-    private static Path locate(Path root, String fileName) {
-        Path direct = root.resolve(fileName);
-        if (Files.isRegularFile(direct)) {
-            return direct;
-        }
-        Path disabled = root.resolve(ModLocationEnum.DISABLED.getValue()).resolve(fileName);
-        if (Files.isRegularFile(disabled)) {
-            return disabled;
-        }
-        Path workshop = root.resolve(ModLocationEnum.WORKSHOP.getValue()).resolve(fileName);
-        if (Files.isRegularFile(workshop)) {
-            return workshop;
-        }
-        throw new IllegalArgumentException("Mod 不存在：" + fileName);
     }
 
     /** 根据文件所在父目录判定位置；不在 disabled/workshop 子目录时视为根目录 */

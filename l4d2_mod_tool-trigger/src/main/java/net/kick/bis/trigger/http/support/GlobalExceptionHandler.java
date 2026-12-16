@@ -18,6 +18,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.io.IOException;
 
@@ -60,6 +61,14 @@ public class GlobalExceptionHandler {
     public Response<Void> handleHttpMessageNotReadableException(HttpMessageNotReadableException e) {
         log.warn("请求体解析失败: {}", e.getMessage());
         return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "请求参数格式错误");
+    }
+
+    /** 上传文件超过 Spring multipart 上限时给出可读提示，避免只看到 500/未知失败。 */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Response<Void> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e) {
+        log.warn("上传文件超过限制: {}", e.getMessage());
+        return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                "上传文件超过 256MB 限制，暂不支持替换");
     }
 
     /**

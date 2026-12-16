@@ -45,7 +45,7 @@ public class UpdateProgressDTO implements Serializable {
     /** 安装包文件名 */
     private String fileName;
 
-    /** 对应版本号（如 v0.3.7） */
+    /** 对应版本号（如 v0.4.0） */
     private String version;
 
     /** 下载完成后的安装包绝对路径；未完成时为 null */

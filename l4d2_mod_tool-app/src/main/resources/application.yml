@@ -3,6 +3,12 @@ spring:
     name: l4d2_mod_tool
   profiles:
     active: dev
+  servlet:
+    multipart:
+      # VPK 导入替换支持单文件最大 256MB；超过 1MB 先落磁盘，避免大文件占满堆内存。
+      max-file-size: 256MB
+      max-request-size: 260MB
+      file-size-threshold: 1MB
   main:
     # 关闭启动横幅与启动信息日志，减少启动期输出
     banner-mode: off

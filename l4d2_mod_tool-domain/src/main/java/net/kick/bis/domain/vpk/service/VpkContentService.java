@@ -1,0 +1,369 @@
+package net.kick.bis.domain.vpk.service;
+
+/*
+ * 文件职责：VPK 只读浏览、文本/图片预览、写时复制编辑会话与保存重建。
+ * 所属领域：vpk。
+ * 关键依赖：VpkArchive（随机读）、VpkTextCodec（编码）、VpkRewriter（重建）、VpkEditSession（工作区）。
+ * 数据流：浏览只读目录树；预览按 offset 读取；编辑只落地被修改的文件；提交时流式重建并原子替换。
+ * 结构说明：浏览不创建临时目录；编辑会话是唯一会写临时文件的分支。
+ */
+
+import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.domain.vpk.model.valobj.VpkCommitResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkContent;
+import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
+import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
+import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
+import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
+import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
+import net.kick.bis.domain.vpk.service.support.VpkArchive;
+import net.kick.bis.domain.vpk.service.support.VpkContentTypes;
+import net.kick.bis.domain.vpk.service.support.VpkEditSession;
+import net.kick.bis.domain.vpk.service.support.VpkRewriter;
+import net.kick.bis.domain.vpk.service.support.VpkTextCodec;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * VPK 浏览与编辑服务。
+ *
+ * <p>设计边界：
+ * <ul>
+ *   <li>浏览：只读目录树，不创建临时目录；预览按 offset 读取，最多读 maxBytes。</li>
+ *   <li>编辑：用户点“编辑”才创建会话，只把该条目落到临时工作区；未修改条目不复制。</li>
+ *   <li>保存：把工作区脏文件应用回原归档，流式重建 v1 单卷 VPK，备份后原子替换。</li>
+ * </ul>
+ *
+ * <p>生命周期：Spring 单例（@Service）。sessions 保存活跃编辑会话，提交/取消后移除；
+ * 创建新会话时会清理超过 2 小时未访问的会话。
+ * <p>线程安全：sessions 使用 ConcurrentHashMap；同一会话的读写与提交在 session 对象上同步。
+ * 不同 VPK 可并行编辑；同一 VPK 的两个会话同时提交时，后提交者可能覆盖前者，当前不做跨会话锁。
+ * <p>持有的可变状态：sessions（会话 ID → 会话工作区）。
+ */
+@Slf4j
+@Service
+public class VpkContentService implements IVpkContentService {
+
+    private static final int MAX_ENTRIES = 20_000;
+    private static final int MAX_PREVIEW_BYTES = 8 * 1024 * 1024;
+    private static final long MAX_EDIT_BYTES = 8L * 1024 * 1024;
+    /** 导入替换允许的单文件上限；VPK 本身不整体加载，只有被替换文件落工作区。 */
+    private static final long MAX_REPLACE_BYTES = 256L * 1024 * 1024;
+    private static final long SESSION_TTL_MS = 2L * 60 * 60 * 1000;
+    private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+
+    private final Map<String, VpkEditSession> sessions = new ConcurrentHashMap<>();
+
+    @Override
+    public VpkContent content(Path vpkPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            List<VpkArchive.Entry> all = archive.entries();
+            boolean external = all.stream().anyMatch(entry -> !VpkArchive.isEmbedded(entry));
+            String blockedReason = editBlockedReason(archive.version(), external);
+            List<VpkContentEntry> entries = new ArrayList<>(Math.min(all.size(), MAX_ENTRIES));
+            long totalBytes = 0L;
+            for (VpkArchive.Entry entry : all) {
+                totalBytes += VpkArchive.totalSize(entry);
+                if (entries.size() < MAX_ENTRIES) {
+                    entries.add(new VpkContentEntry(entry.path(), VpkArchive.totalSize(entry),
+                            !VpkArchive.isEmbedded(entry)));
+                }
+            }
+            return new VpkContent(archive.version(), all.size(), totalBytes,
+                    blockedReason == null, blockedReason, all.size() > entries.size(), List.copyOf(entries));
+        }
+    }
+
+    @Override
+    public VpkFileData file(Path vpkPath, String entryPath, int maxBytes) throws IOException {
+        if (maxBytes <= 0) {
+            throw new IllegalArgumentException("读取上限必须大于 0");
+        }
+        int limit = Math.min(maxBytes, MAX_PREVIEW_BYTES);
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            byte[] data = archive.read(entry, limit);
+            return new VpkFileData(entry.path(), data, total, data.length < total);
+        }
+    }
+
+    @Override
+    public VpkTextFile text(Path vpkPath, String entryPath, int maxBytes) throws IOException {
+        requireTextPath(entryPath);
+        if (maxBytes <= 0) {
+            throw new IllegalArgumentException("读取上限必须大于 0");
+        }
+        int limit = Math.min(maxBytes, MAX_PREVIEW_BYTES);
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            byte[] data = archive.read(entry, limit);
+            return VpkTextCodec.decode(entry.path(), data, data.length < total, total);
+        }
+    }
+
+    @Override
+    public VpkEditSessionInfo beginEdit(Path vpkPath) throws IOException {
+        cleanupExpired();
+        String fileName = vpkPath.getFileName() == null ? "" : vpkPath.getFileName().toString();
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            boolean external = archive.entries().stream().anyMatch(entry -> !VpkArchive.isEmbedded(entry));
+            String blockedReason = editBlockedReason(archive.version(), external);
+            if (blockedReason != null) {
+                return new VpkEditSessionInfo(null, fileName, false, blockedReason, 0);
+            }
+        }
+        VpkEditSession session = VpkEditSession.create(vpkPath);
+        sessions.put(session.id(), session);
+        log.info("创建 VPK 编辑会话: {} ({})", fileName, session.id());
+        return new VpkEditSessionInfo(session.id(), fileName, true, null, 0);
+    }
+
+    @Override
+    public VpkTextFile readEditText(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            requireTextPath(entryPath);
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                if (total > MAX_EDIT_BYTES) {
+                    throw new IllegalArgumentException("文件超过 8MB，暂不支持在编辑器内修改");
+                }
+                byte[] data = Files.readAllBytes(overlay);
+                return VpkTextCodec.decode(entryPath, data, false, total);
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                if (total > MAX_EDIT_BYTES) {
+                    throw new IllegalArgumentException("文件超过 8MB，暂不支持在编辑器内修改");
+                }
+                byte[] data = archive.read(entry);
+                return VpkTextCodec.decode(entry.path(), data, false, total);
+            }
+        }
+    }
+
+    @Override
+    public VpkFileData readEditFile(String sessionId, String entryPath, int maxBytes) throws IOException {
+        if (maxBytes <= 0) {
+            throw new IllegalArgumentException("读取上限必须大于 0");
+        }
+        int limit = Math.min(maxBytes, MAX_PREVIEW_BYTES);
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                byte[] data;
+                try (InputStream input = Files.newInputStream(overlay)) {
+                    data = input.readNBytes(limit);
+                }
+                return new VpkFileData(entryPath, data, total, data.length < total);
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                byte[] data = archive.read(entry, limit);
+                return new VpkFileData(entry.path(), data, total, data.length < total);
+            }
+        }
+    }
+
+    @Override
+    public VpkEditFileInfo writeEditText(String sessionId, String entryPath,
+                                         String content, String encoding, String newline) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            requireTextPath(entryPath);
+            String canonicalPath;
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                canonicalPath = requireEmbedded(archive, entryPath).path();
+            }
+            byte[] data = VpkTextCodec.encode(content, encoding, newline);
+            if (data.length > MAX_EDIT_BYTES) {
+                throw new IllegalArgumentException("修改后的文件超过 8MB，暂不支持保存");
+            }
+            long size = session.put(canonicalPath, data);
+            return new VpkEditFileInfo(canonicalPath, size, session.dirtyCount());
+        }
+    }
+
+    @Override
+    public VpkEditFileInfo replaceEditFile(String sessionId, String entryPath,
+                                           InputStream input, long size) throws IOException {
+        if (input == null) {
+            throw new IllegalArgumentException("上传内容不能为空");
+        }
+        if (size > MAX_REPLACE_BYTES) {
+            throw new IllegalArgumentException("文件超过 " + (MAX_REPLACE_BYTES / 1024 / 1024)
+                    + "MB，暂不支持替换");
+        }
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            String canonicalPath;
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                // 只允许替换已有且内嵌的条目；新增文件和外部卷属于后续范围。
+                canonicalPath = requireEmbedded(archive, entryPath).path();
+            }
+            long written = session.putStream(canonicalPath, input, MAX_REPLACE_BYTES);
+            return new VpkEditFileInfo(canonicalPath, written, session.dirtyCount());
+        }
+    }
+
+    @Override
+    public VpkCommitResult commit(String sessionId) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            if (session.dirtyCount() == 0) {
+                throw new IllegalArgumentException("当前没有需要保存的修改");
+            }
+            Path source = session.source();
+            Path parent = source.getParent();
+            if (parent == null || !Files.isDirectory(parent)) {
+                throw new IllegalArgumentException("VPK 所在目录不可用：" + source);
+            }
+            String baseName = source.getFileName() == null ? "mod.vpk" : source.getFileName().toString();
+            Path temp = Files.createTempFile(parent, "." + baseName + ".", ".tmp");
+            String backupPath = null;
+            try {
+                VpkRewriter.Result result = VpkRewriter.rewrite(source, session.dirtySnapshot(), temp);
+                Path backup = uniqueBackupPath(source);
+                Files.copy(source, backup);
+                backupPath = backup.toString();
+                replace(temp, source);
+                sessions.remove(session.id());
+                try {
+                    session.delete();
+                } catch (IOException e) {
+                    log.warn("删除 VPK 编辑会话临时目录失败: {}", session.id(), e);
+                }
+                log.info("VPK 保存完成: {} ({} 个文件, 覆盖 {} 个, {} 字节)",
+                        source, result.fileCount(), result.dirtyCount(), result.sizeBytes());
+                return new VpkCommitResult(session.fileName(), result.fileCount(),
+                        result.dirtyCount(), result.sizeBytes(), backupPath);
+            } catch (IOException | RuntimeException e) {
+                Files.deleteIfExists(temp);
+                throw e;
+            }
+        }
+    }
+
+    @Override
+    public void cancel(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return;
+        }
+        VpkEditSession session = sessions.remove(sessionId);
+        if (session == null) {
+            return;
+        }
+        try {
+            session.delete();
+        } catch (IOException e) {
+            log.warn("删除 VPK 编辑会话临时目录失败: {}", sessionId, e);
+        }
+    }
+
+    /**
+     * 生成不覆盖已有文件的备份路径：优先 {@code 原文件名.bak}，
+     * 已存在时追加时间戳，避免把用户上一次的备份直接覆盖掉。
+     */
+    private Path uniqueBackupPath(Path source) {
+        String baseName = source.getFileName() == null ? "mod.vpk" : source.getFileName().toString();
+        Path candidate = source.resolveSibling(baseName + ".bak");
+        if (!Files.exists(candidate)) {
+            return candidate;
+        }
+        String stamp = LocalDateTime.now().format(BACKUP_STAMP);
+        candidate = source.resolveSibling(baseName + ".bak-" + stamp);
+        int suffix = 2;
+        while (Files.exists(candidate)) {
+            candidate = source.resolveSibling(baseName + ".bak-" + stamp + "-" + suffix);
+            suffix++;
+        }
+        return candidate;
+    }
+
+    private void replace(Path temp, Path source) throws IOException {
+        try {
+            Files.move(temp, source, StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(temp, source, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private VpkEditSession requireSession(String sessionId) {
+        VpkEditSession session = sessionId == null ? null : sessions.get(sessionId);
+        if (session == null) {
+            throw new IllegalArgumentException("编辑会话不存在或已过期");
+        }
+        return session;
+    }
+
+    private VpkArchive.Entry requireEmbedded(VpkArchive archive, String entryPath) {
+        if (entryPath == null || entryPath.isBlank()) {
+            throw new IllegalArgumentException("VPK 内部路径不能为空");
+        }
+        VpkArchive.Entry entry = archive.findByPath(entryPath);
+        if (entry == null) {
+            throw new IllegalArgumentException("VPK 内不存在文件：" + entryPath);
+        }
+        if (!VpkArchive.isEmbedded(entry)) {
+            throw new IllegalArgumentException("外部卷条目暂不支持读取：" + entry.path());
+        }
+        return entry;
+    }
+
+    private void requireTextPath(String entryPath) {
+        if (!VpkContentTypes.isText(entryPath)) {
+            throw new IllegalArgumentException("该文件不是支持的文本格式，暂不能编辑");
+        }
+    }
+
+    private String editBlockedReason(int version, boolean external) {
+        if (version != 1) {
+            return "当前只支持编辑 VPK v1，v" + version + " 请先只读浏览";
+        }
+        if (external) {
+            return "当前只支持编辑单卷 VPK，外部卷（xxx_001.vpk）请先只读浏览";
+        }
+        return null;
+    }
+
+    private void cleanupExpired() {
+        long now = System.currentTimeMillis();
+        for (VpkEditSession session : sessions.values()) {
+            if (now - session.lastAccess() <= SESSION_TTL_MS) {
+                continue;
+            }
+            if (sessions.remove(session.id(), session)) {
+                try {
+                    session.delete();
+                } catch (IOException e) {
+                    log.warn("清理过期 VPK 编辑会话失败: {}", session.id(), e);
+                }
+            }
+        }
+    }
+}

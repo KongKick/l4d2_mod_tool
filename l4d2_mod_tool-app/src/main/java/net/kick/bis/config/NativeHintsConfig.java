@@ -11,6 +11,14 @@ import net.kick.bis.api.dto.UpdateCheckResultDTO;
 import net.kick.bis.api.dto.UpdateDownloadRequestDTO;
 import net.kick.bis.api.dto.UpdateMirrorDTO;
 import net.kick.bis.api.dto.UpdateProgressDTO;
+import net.kick.bis.api.dto.VpkCommitResultResponseDTO;
+import net.kick.bis.api.dto.VpkContentResponseDTO;
+import net.kick.bis.api.dto.VpkEditFileResponseDTO;
+import net.kick.bis.api.dto.VpkEditSessionRequestDTO;
+import net.kick.bis.api.dto.VpkEditSessionResponseDTO;
+import net.kick.bis.api.dto.VpkEntryDTO;
+import net.kick.bis.api.dto.VpkTextFileDTO;
+import net.kick.bis.api.dto.VpkTextSaveRequestDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
@@ -55,7 +63,13 @@ import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
 import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
+import net.kick.bis.domain.vpk.model.valobj.VpkCommitResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkContent;
+import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
+import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
+import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkPackResult;
+import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
 import net.kick.bis.domain.vpk.model.valobj.VpkUnpackResult;
 import net.kick.bis.domain.watchLater.model.valobj.WatchLaterItem;
 import net.kick.bis.domain.workshop.model.valobj.WorkshopDetailExtras;
@@ -171,6 +185,22 @@ import org.springframework.context.annotation.Configuration;
         // VPK 打包
         VpkUnpackResult.class,
         VpkPackResult.class,
+        // VPK 浏览 / 编辑（VpkDtoConverter 用 BeanUtils 复制领域对象）
+        VpkContent.class,
+        VpkContentEntry.class,
+        VpkTextFile.class,
+        VpkEditSessionInfo.class,
+        VpkEditFileInfo.class,
+        VpkCommitResult.class,
+        // VPK 浏览 / 编辑接口 DTO（含新增字段的 getter/setter，native 下显式登记）
+        VpkContentResponseDTO.class,
+        VpkEntryDTO.class,
+        VpkTextFileDTO.class,
+        VpkEditSessionRequestDTO.class,
+        VpkEditSessionResponseDTO.class,
+        VpkTextSaveRequestDTO.class,
+        VpkEditFileResponseDTO.class,
+        VpkCommitResultResponseDTO.class,
         // 工坊
         WorkshopItem.class,
         WorkshopGroup.class,
