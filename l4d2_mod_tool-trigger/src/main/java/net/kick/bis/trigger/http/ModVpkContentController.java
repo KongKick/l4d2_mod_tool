@@ -8,13 +8,18 @@ package net.kick.bis.trigger.http;
  * 边界：Controller 不接受磁盘绝对路径；编辑接口只接受 fileName + VPK 内部 path。
  */
 
+import net.kick.bis.api.dto.VpkBspPreviewDTO;
 import net.kick.bis.api.dto.VpkCommitResultResponseDTO;
 import net.kick.bis.api.dto.VpkContentResponseDTO;
 import net.kick.bis.api.dto.VpkEditFileResponseDTO;
 import net.kick.bis.api.dto.VpkEditSessionRequestDTO;
 import net.kick.bis.api.dto.VpkEditSessionResponseDTO;
+import net.kick.bis.api.dto.VpkModelPreviewDTO;
 import net.kick.bis.api.dto.VpkNutExportRequestDTO;
+import net.kick.bis.api.dto.VpkNavPreviewDTO;
+import net.kick.bis.api.dto.VpkObjExportRequestDTO;
 import net.kick.bis.api.dto.VpkPcfPreviewDTO;
+import net.kick.bis.api.dto.VpkPhyInfoDTO;
 import net.kick.bis.api.dto.VpkTextFileDTO;
 import net.kick.bis.api.dto.VpkTextSaveRequestDTO;
 import net.kick.bis.api.dto.VpkVtfPreviewDTO;
@@ -198,6 +203,188 @@ public class ModVpkContentController {
     }
 
     /**
+     * 解析 .bsp 地图文件并返回只读结构预览。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径
+     * @return 地图统计、实体、材质与 lump 概览；无法解析时 decodable=false 并给出原因
+     */
+    @GetMapping("/bsp")
+    public Response<VpkBspPreviewDTO> bsp(@RequestParam("fileName") String fileName,
+                                          @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toBspPreviewDTO(
+                modVpkContentService.bsp(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中的 .bsp（工作区有替换时优先替换后的版本）并返回只读结构预览。
+     */
+    @GetMapping("/edit-session/{sessionId}/bsp")
+    public Response<VpkBspPreviewDTO> readEditBsp(@PathVariable("sessionId") String sessionId,
+                                                  @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toBspPreviewDTO(
+                modVpkContentService.readEditBsp(sessionId, path)));
+    }
+
+    /**
+     * 解析 .nav 导航网格文件并返回只读预览（区域、连接、梯子、包围盒）。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径
+     * @return 导航统计与区域摘要；无法解析时 decodable=false 并给出原因
+     */
+    @GetMapping("/nav")
+    public Response<VpkNavPreviewDTO> nav(@RequestParam("fileName") String fileName,
+                                          @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toNavPreviewDTO(
+                modVpkContentService.nav(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中的 .nav（工作区有替换时优先替换后的版本）并返回只读预览。
+     */
+    @GetMapping("/edit-session/{sessionId}/nav")
+    public Response<VpkNavPreviewDTO> readEditNav(@PathVariable("sessionId") String sessionId,
+                                                  @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toNavPreviewDTO(
+                modVpkContentService.readEditNav(sessionId, path)));
+    }
+
+    /**
+     * 解析 Source 模型（.mdl / .vvd / .vtx）并返回只读预览元信息。
+     *
+     * @param fileName Mod 文件名
+     * @param path     VPK 内部路径（.mdl / .vvd / .vtx 任一个均可，内部统一按同名 .mdl 定位）
+     * @return 模型统计、骨骼、部件、材质与包围盒；无法解析时 decodable=false 并给出原因
+     */
+    @GetMapping("/model")
+    public Response<VpkModelPreviewDTO> model(@RequestParam("fileName") String fileName,
+                                              @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toModelPreviewDTO(
+                modVpkContentService.model(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中的模型并返回只读预览元信息（工作区有替换时优先替换后的版本）。
+     */
+    @GetMapping("/edit-session/{sessionId}/model")
+    public Response<VpkModelPreviewDTO> readEditModel(@PathVariable("sessionId") String sessionId,
+                                                      @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toModelPreviewDTO(
+                modVpkContentService.readEditModel(sessionId, path)));
+    }
+
+    /**
+     * 读取模型的 LOD0 网格二进制数据（顶点与索引）。
+     *
+     * <p>布局见 VpkModelMeshCodec：44 字节头 + 每顶点 32 字节（位置、法线、UV）+ uint32 索引。
+     * 各网格的顶点与索引范围由 /model 返回的 parts[].meshes[] 给出。
+     *
+     * @return application/octet-stream 二进制；模型不可解析时返回 400
+     */
+    @GetMapping("/model/mesh")
+    public ResponseEntity<byte[]> modelMesh(@RequestParam("fileName") String fileName,
+                                            @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return ResponseEntity.badRequest().build();
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return binary(modVpkContentService.modelMesh(addonDir, fileName, path));
+    }
+
+    /**
+     * 读取编辑会话中模型的 LOD0 网格二进制数据（工作区有替换时优先替换后的版本）。
+     */
+    @GetMapping("/edit-session/{sessionId}/model/mesh")
+    public ResponseEntity<byte[]> readEditModelMesh(@PathVariable("sessionId") String sessionId,
+                                                    @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return ResponseEntity.badRequest().build();
+        }
+        return binary(modVpkContentService.readEditModelMesh(sessionId, path));
+    }
+
+    /**
+     * 读取模型材质使用的基础贴图并解码为 PNG 预览。
+     *
+     * @param path 贴图的 VPK 内部路径（取 /model 返回的 materials[].texturePath）
+     * @return 贴图元信息与 base64 PNG
+     */
+    @GetMapping("/model/texture")
+    public Response<VpkVtfPreviewDTO> modelTexture(@RequestParam("fileName") String fileName,
+                                                   @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toVtfPreviewDTO(
+                modVpkContentService.modelTexture(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中模型材质使用的基础贴图并解码为 PNG 预览（优先返回工作区版本）。
+     */
+    @GetMapping("/edit-session/{sessionId}/model/texture")
+    public Response<VpkVtfPreviewDTO> readEditModelTexture(@PathVariable("sessionId") String sessionId,
+                                                           @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toVtfPreviewDTO(
+                modVpkContentService.readEditModelTexture(sessionId, path)));
+    }
+
+    /**
+     * 解析 .phy 物理碰撞文件并返回只读信息（文件头、碰撞体参数与编辑参数）。
+     *
+     * @return 无法解析时 decodable=false 并给出原因
+     */
+    @GetMapping("/phy")
+    public Response<VpkPhyInfoDTO> phy(@RequestParam("fileName") String fileName,
+                                       @RequestParam("path") String path) throws IOException {
+        if (isBlank(fileName) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "文件名和内部路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(vpkDtoConverter.toPhyInfoDTO(
+                modVpkContentService.phy(addonDir, fileName, path)));
+    }
+
+    /**
+     * 读取编辑会话中的 .phy 物理碰撞文件并返回只读信息（工作区有替换时优先替换后的版本）。
+     */
+    @GetMapping("/edit-session/{sessionId}/phy")
+    public Response<VpkPhyInfoDTO> readEditPhy(@PathVariable("sessionId") String sessionId,
+                                               @RequestParam("path") String path) throws IOException {
+        if (isBlank(sessionId) || isBlank(path)) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "会话 ID 和内部路径不能为空");
+        }
+        return Response.success(vpkDtoConverter.toPhyInfoDTO(
+                modVpkContentService.readEditPhy(sessionId, path)));
+    }
+
+    /**
      * 创建写时复制编辑会话；不可编辑时返回 editable=false 与原因。
      */
     @PostMapping("/edit-session")
@@ -322,6 +509,27 @@ public class ModVpkContentController {
     }
 
     /**
+     * 把模型的 LOD0 网格导出为 Wavefront OBJ 文件（Y 轴向上）。
+     *
+     * <p>只读 VPK 或编辑会话工作区，不修改 VPK 本身；目标路径由桌面端保存对话框选择。
+     *
+     * @return 写入的文件绝对路径；参数缺失返回 0002
+     * 异常：路径不是 .obj、条目不是模型或目录不存在转 0002
+     * 副作用：覆盖写入目标文件
+     */
+    @PostMapping("/export-obj")
+    public Response<String> exportObj(@RequestBody VpkObjExportRequestDTO request) throws IOException {
+        if (request == null || isBlank(request.getFileName()) || isBlank(request.getPath())
+                || isBlank(request.getTargetPath())) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                    "文件名、内部路径和导出路径不能为空");
+        }
+        String addonDir = addonDirResolver.require().toString();
+        return Response.success(modVpkContentService.exportObj(addonDir, request.getFileName(),
+                request.getSessionId(), request.getPath(), request.getTargetPath()));
+    }
+
+    /**
      * 放弃编辑会话并删除工作区临时目录。
      */
     @DeleteMapping("/edit-session/{sessionId}")
@@ -335,5 +543,16 @@ public class ModVpkContentController {
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /** 二进制模型数据响应：不缓存，避免替换/重新提交后读到旧网格 */
+    private ResponseEntity<byte[]> binary(byte[] body) {
+        if (body == null || body.length == 0) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .cacheControl(CacheControl.noStore())
+                .body(body);
     }
 }

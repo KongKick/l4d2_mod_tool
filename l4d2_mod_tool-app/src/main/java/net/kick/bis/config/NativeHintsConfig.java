@@ -7,10 +7,34 @@ package net.kick.bis.config;
  * 数据流：无运行时数据流；仅在 AOT 构建期生成反射元数据。
  */
 
+import net.kick.bis.api.dto.ConflictExportRequestDTO;
+import net.kick.bis.api.dto.ConflictFileInfoDTO;
+import net.kick.bis.api.dto.ConflictTextPreviewDTO;
+import net.kick.bis.api.dto.ConflictTextPreviewRequestDTO;
+import net.kick.bis.api.dto.ConflictTextSaveRequestDTO;
 import net.kick.bis.api.dto.UpdateCheckResultDTO;
 import net.kick.bis.api.dto.UpdateDownloadRequestDTO;
 import net.kick.bis.api.dto.UpdateMirrorDTO;
 import net.kick.bis.api.dto.UpdateProgressDTO;
+import net.kick.bis.api.dto.VpkBspBoundsDTO;
+import net.kick.bis.api.dto.VpkBspClassCountDTO;
+import net.kick.bis.api.dto.VpkBspEntityDTO;
+import net.kick.bis.api.dto.VpkBspLumpDTO;
+import net.kick.bis.api.dto.VpkBspPreviewDTO;
+import net.kick.bis.api.dto.VpkBspPropertyDTO;
+import net.kick.bis.api.dto.VpkBspTextureDTO;
+import net.kick.bis.api.dto.VpkNavAreaDTO;
+import net.kick.bis.api.dto.VpkNavBoundsDTO;
+import net.kick.bis.api.dto.VpkNavLadderDTO;
+import net.kick.bis.api.dto.VpkNavPreviewDTO;
+import net.kick.bis.api.dto.VpkModelBoneDTO;
+import net.kick.bis.api.dto.VpkModelMaterialDTO;
+import net.kick.bis.api.dto.VpkModelMeshDTO;
+import net.kick.bis.api.dto.VpkModelPartDTO;
+import net.kick.bis.api.dto.VpkModelPreviewDTO;
+import net.kick.bis.api.dto.VpkObjExportRequestDTO;
+import net.kick.bis.api.dto.VpkPhyInfoDTO;
+import net.kick.bis.api.dto.VpkPhySolidDTO;
 import net.kick.bis.api.dto.VpkCommitResultResponseDTO;
 import net.kick.bis.api.dto.VpkContentResponseDTO;
 import net.kick.bis.api.dto.VpkEditFileResponseDTO;
@@ -28,6 +52,7 @@ import net.kick.bis.api.dto.VpkVtfPreviewDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
+import net.kick.bis.domain.conflict.model.valobj.ConflictFileInfo;
 import net.kick.bis.domain.conflict.model.valobj.ConflictGroup;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
 import net.kick.bis.domain.conflict.model.valobj.ConflictTextPreview;
@@ -69,6 +94,24 @@ import net.kick.bis.domain.tagIndexStore.model.valobj.TagEntry;
 import net.kick.bis.domain.update.model.valobj.UpdateCheckResult;
 import net.kick.bis.domain.update.model.valobj.UpdateMirror;
 import net.kick.bis.domain.update.model.valobj.UpdateProgress;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspBounds;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspClassCount;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspEntity;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspLump;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspProperty;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspTexture;
+import net.kick.bis.domain.vpk.model.valobj.VpkNavArea;
+import net.kick.bis.domain.vpk.model.valobj.VpkNavBounds;
+import net.kick.bis.domain.vpk.model.valobj.VpkNavLadder;
+import net.kick.bis.domain.vpk.model.valobj.VpkNavPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelBone;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelMaterial;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelMesh;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelPart;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkPhyInfo;
+import net.kick.bis.domain.vpk.model.valobj.VpkPhySolid;
 import net.kick.bis.domain.vpk.model.valobj.VpkCommitResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkContent;
 import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
@@ -153,6 +196,14 @@ import org.springframework.context.annotation.Configuration;
         ConflictGroup.class,
         ConflictVpk.class,
         ConflictTextPreview.class,
+        ConflictFileInfo.class,
+        // 冲突文件文本预览 / 保存接口 DTO（含新增 encodingId / newline 字段的访问器）
+        ConflictTextPreviewDTO.class,
+        ConflictTextPreviewRequestDTO.class,
+        ConflictTextSaveRequestDTO.class,
+        // 冲突文件多格式预览 / 替换 / 导出接口 DTO
+        ConflictFileInfoDTO.class,
+        ConflictExportRequestDTO.class,
         // 下载
         DownloadDeleteResult.class,
         DownloadTaskDetail.class,
@@ -201,6 +252,24 @@ import org.springframework.context.annotation.Configuration;
         VpkPcfSystem.class,
         VpkPcfComponent.class,
         VpkPcfProperty.class,
+        VpkBspPreview.class,
+        VpkBspBounds.class,
+        VpkBspProperty.class,
+        VpkBspClassCount.class,
+        VpkBspEntity.class,
+        VpkBspTexture.class,
+        VpkBspLump.class,
+        VpkNavPreview.class,
+        VpkNavArea.class,
+        VpkNavLadder.class,
+        VpkNavBounds.class,
+        VpkModelPreview.class,
+        VpkModelBone.class,
+        VpkModelPart.class,
+        VpkModelMesh.class,
+        VpkModelMaterial.class,
+        VpkPhyInfo.class,
+        VpkPhySolid.class,
         // VPK 浏览 / 编辑（VpkDtoConverter 用 BeanUtils 复制领域对象）
         VpkContent.class,
         VpkContentEntry.class,
@@ -223,6 +292,25 @@ import org.springframework.context.annotation.Configuration;
         VpkPcfSystemDTO.class,
         VpkPcfComponentDTO.class,
         VpkPcfPropertyDTO.class,
+        VpkBspPreviewDTO.class,
+        VpkBspBoundsDTO.class,
+        VpkBspPropertyDTO.class,
+        VpkBspClassCountDTO.class,
+        VpkBspEntityDTO.class,
+        VpkBspTextureDTO.class,
+        VpkBspLumpDTO.class,
+        VpkNavPreviewDTO.class,
+        VpkNavAreaDTO.class,
+        VpkNavLadderDTO.class,
+        VpkNavBoundsDTO.class,
+        VpkModelPreviewDTO.class,
+        VpkModelBoneDTO.class,
+        VpkModelPartDTO.class,
+        VpkModelMeshDTO.class,
+        VpkModelMaterialDTO.class,
+        VpkPhyInfoDTO.class,
+        VpkPhySolidDTO.class,
+        VpkObjExportRequestDTO.class,
         // 工坊
         WorkshopItem.class,
         WorkshopGroup.class,

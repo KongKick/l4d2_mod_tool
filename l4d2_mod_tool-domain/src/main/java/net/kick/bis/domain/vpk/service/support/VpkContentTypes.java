@@ -35,7 +35,8 @@ public final class VpkContentTypes {
             case "ogg" -> "audio/ogg";
             case "json" -> "application/json";
             case "txt", "cfg", "res", "vmt", "nut", "nuc", "vdf", "lst", "ini",
-                    "xml", "lua", "js", "css", "html", "md", "bat", "script", "vcd" ->
+                    "xml", "lua", "js", "css", "html", "md", "bat", "script", "vcd",
+                    "vscript", "yaml", "yml" ->
                     "text/plain; charset=utf-8";
             default -> "application/octet-stream";
         };

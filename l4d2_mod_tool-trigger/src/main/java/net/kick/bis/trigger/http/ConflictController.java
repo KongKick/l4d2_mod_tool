@@ -10,13 +10,17 @@ package net.kick.bis.trigger.http;
 import net.kick.bis.api.dto.ConflictResultDTO;
 import net.kick.bis.api.dto.ConflictTextPreviewDTO;
 import net.kick.bis.api.dto.ConflictTextPreviewRequestDTO;
+import net.kick.bis.api.dto.ConflictTextSaveRequestDTO;
+import net.kick.bis.api.dto.VpkCommitResultResponseDTO;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
 import net.kick.bis.domain.conflict.model.valobj.ConflictTextPreview;
 import net.kick.bis.domain.conflict.service.IConflictService;
 import net.kick.bis.domain.conflict.service.IConflictTextService;
 import net.kick.bis.trigger.http.converter.ConflictDtoConverter;
+import net.kick.bis.trigger.http.converter.VpkDtoConverter;
 import net.kick.bis.trigger.http.support.AddonDirResolver;
+import net.kick.bis.types.enums.ResponseCode;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,6 +56,9 @@ public class ConflictController {
     @Autowired
     private ConflictDtoConverter conflictDtoConverter;
 
+    @Autowired
+    private VpkDtoConverter vpkDtoConverter;
+
     /**
      * 执行冲突检测。
      *
@@ -81,5 +88,34 @@ public class ConflictController {
         ConflictTextPreview preview = conflictTextService.read(
                 addonDir, request.getVpkPath(), request.getFilePath());
         return Response.success(conflictDtoConverter.toTextPreviewDTO(preview));
+    }
+
+    /**
+     * 保存冲突文件中某个 Mod 的文本修改，写回该 Mod 的 VPK。
+     *
+     * <p>内部复用 VPK 写时复制编辑会话：按原编码与换行写回工作区后立即提交重建，
+     * 提交前自动备份原 VPK；不修改冲突组里的其他 Mod。
+     *
+     * @param request VPK 绝对路径、VPK 内部相对路径、完整文本、编码标识与换行方式
+     * @return 重建结果（文件名、文件数、脏文件数、新体积、备份路径）
+     * 异常：参数缺失/路径越界/VPK 不可编辑/写入失败转 0002，IO 失败转 0007
+     * 副作用：覆盖写入指定 VPK，并在同目录生成 .bak 备份
+     */
+    @PostMapping("/text-save")
+    public Response<VpkCommitResultResponseDTO> textSave(@RequestBody ConflictTextSaveRequestDTO request)
+            throws IOException {
+        if (request == null || isBlank(request.getVpkPath()) || isBlank(request.getFilePath())
+                || request.getContent() == null) {
+            return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(),
+                    "VPK 路径、文件路径和内容不能为空");
+        }
+        Path addonDir = addonDirResolver.require();
+        return Response.success(vpkDtoConverter.toCommitResultDTO(
+                conflictTextService.save(addonDir, request.getVpkPath(), request.getFilePath(),
+                        request.getContent(), request.getEncoding(), request.getNewline())));
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

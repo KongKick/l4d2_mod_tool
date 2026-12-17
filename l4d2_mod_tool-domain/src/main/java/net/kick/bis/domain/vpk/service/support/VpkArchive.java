@@ -58,12 +58,14 @@ public final class VpkArchive implements Closeable {
     }
 
     private final RandomAccessFile raf;
+    private final Path sourceFile;
     private final int version;
     private final long dataSectionStart;
     private final List<Entry> entries;
 
-    private VpkArchive(RandomAccessFile raf, int version, long dataSectionStart, List<Entry> entries) {
+    private VpkArchive(RandomAccessFile raf, Path sourceFile, int version, long dataSectionStart, List<Entry> entries) {
         this.raf = raf;
+        this.sourceFile = sourceFile;
         this.version = version;
         this.dataSectionStart = dataSectionStart;
         this.entries = entries;
@@ -91,7 +93,7 @@ public final class VpkArchive implements Closeable {
             raf.seek(headerSize);
             raf.readFully(tree);
             List<Entry> entries = parseTree(tree);
-            VpkArchive archive = new VpkArchive(raf, version, (long) headerSize + treeSize, entries);
+            VpkArchive archive = new VpkArchive(raf, file, version, (long) headerSize + treeSize, entries);
             success = true;
             return archive;
         } finally {
@@ -177,6 +179,48 @@ public final class VpkArchive implements Closeable {
     }
 
     /**
+     * 读取条目完整内容，多卷 VPK 的外部卷条目也能读到。
+     *
+     * <p>{@link #read(Entry)} 对外部卷条目固定返回 null，由调用方跳过；本方法用于确实需要外部卷数据的只读场景
+     * （如模型预览读取游戏本体 pak01_dir.vpk 里的贴图）：按 archiveIndex 打开同目录下的 xxx_NNN.vpk 读取后立即关闭，
+     * 不长期占用文件句柄。
+     *
+     * @param entry 目录树中的条目
+     * @return 完整字节内容（preload + 数据段）
+     * @throws IOException 外部卷文件不存在、读取失败，或当前文件名不是 xxx_dir.vpk 形式时抛出
+     * 副作用：外部卷条目会短暂打开并关闭同目录的卷文件，不修改任何文件。
+     */
+    public byte[] readAcrossVolumes(Entry entry) throws IOException {
+        if (isEmbedded(entry)) {
+            return read(entry);
+        }
+        String fileName = sourceFile.getFileName() == null ? "" : sourceFile.getFileName().toString();
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith("_dir.vpk")) {
+            throw new IOException("多卷 VPK 的目录文件应以 _dir.vpk 结尾：" + fileName);
+        }
+        String volumeName = fileName.substring(0, fileName.length() - "_dir.vpk".length())
+                + "_" + String.format(Locale.ROOT, "%03d", entry.archiveIndex()) + ".vpk";
+        Path volume = sourceFile.resolveSibling(volumeName);
+        byte[] body = new byte[entry.length()];
+        if (body.length > 0) {
+            try (RandomAccessFile volumeRaf = new RandomAccessFile(volume.toFile(), "r")) {
+                volumeRaf.seek(entry.offset());
+                volumeRaf.readFully(body);
+            } catch (IOException e) {
+                throw new IOException("读取外部卷失败：" + volume + "（" + e.getMessage() + "）", e);
+            }
+        }
+        byte[] preload = entry.preload();
+        if (preload.length == 0) {
+            return body;
+        }
+        byte[] all = new byte[preload.length + body.length];
+        System.arraycopy(preload, 0, all, 0, preload.length);
+        System.arraycopy(body, 0, all, preload.length, body.length);
+        return all;
+    }
+
+    /**
      * 只读取条目开头的一段内容，用于文本/图片预览。
      *
      * <p>读取上限包含 preload 与数据段，不会为了预览把几十 MB 的条目整块读入内存。
@@ -208,6 +252,48 @@ public final class VpkArchive implements Closeable {
         if (bodyBytes > 0) {
             raf.seek(dataSectionStart + entry.offset());
             raf.readFully(result, cursor, bodyBytes);
+        }
+        return result;
+    }
+
+    /**
+     * 只读取条目中指定偏移的一段字节，用于大文件（如 BSP 地图）按需读取局部块。
+     *
+     * <p>偏移与长度都按完整条目内容计算，自动兼容目录树中的 preload 内联数据。
+     *
+     * @param entry  目录树中的条目
+     * @param offset 相对条目开头的字节偏移
+     * @param length 期望读取的字节数
+     * @return 实际读取到的字节；外部归档返回 null；越界时会截断到条目末尾
+     * @throws IOException 读取文件失败或参数不合法时抛出
+     * 副作用：改变 raf 文件指针并读取磁盘，不修改文件。
+     */
+    public byte[] readRange(Entry entry, long offset, int length) throws IOException {
+        if (offset < 0 || length < 0) {
+            throw new IllegalArgumentException("读取范围不能为负数");
+        }
+        if (entry.archiveIndex() != ARCHIVE_INDEX_EMBEDDED) {
+            return null;
+        }
+        long total = totalSize(entry);
+        if (offset >= total || length == 0) {
+            return new byte[0];
+        }
+        int actual = (int) Math.min(length, total - offset);
+        byte[] result = new byte[actual];
+        int cursor = 0;
+        byte[] preload = entry.preload();
+        if (offset < preload.length) {
+            int fromPreload = (int) offset;
+            int count = Math.min(preload.length - fromPreload, actual);
+            System.arraycopy(preload, fromPreload, result, 0, count);
+            cursor = count;
+        }
+        int remaining = actual - cursor;
+        if (remaining > 0) {
+            long bodyOffset = Math.max(0L, offset - preload.length);
+            raf.seek(dataSectionStart + entry.offset() + bodyOffset);
+            raf.readFully(result, cursor, remaining);
         }
         return result;
     }

@@ -33,6 +33,8 @@ public final class VpkTextCodec {
     private static final Set<String> TEXT_EXTENSIONS = Set.of(
             "txt", "cfg", "res", "vmt", "nut", "nuc", "json", "vdf", "lst", "ini",
             "xml", "lua", "js", "css", "html", "md", "bat", "script", "rad", "ent", "fgd",
+            // 冲突页文本预览列表还包含 vscript / yaml / yml，编辑写回保持同一口径
+            "vscript", "yaml", "yml",
             // L4D2 的 .vcd 是文本 Choreo（// Choreo version 1）脚本，可直接预览与编辑
             "vcd"
     );

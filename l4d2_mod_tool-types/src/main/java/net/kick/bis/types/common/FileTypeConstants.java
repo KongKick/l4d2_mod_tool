@@ -54,6 +54,8 @@ public final class FileTypeConstants {
 
     public final static String PHY = "phy";
 
+    public final static String OBJ = "obj";
+
     public final static String VSCRIPT = "vscript";
 
     public final static String NUT = "nut";
@@ -187,6 +189,10 @@ public final class FileTypeConstants {
 
     public static String phy() {
         return StrConstants.DOT + PHY;
+    }
+
+    public static String obj() {
+        return StrConstants.DOT + OBJ;
     }
 
     public static String vscript() {

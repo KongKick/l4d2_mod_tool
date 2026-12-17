@@ -196,7 +196,15 @@ public final class KeyValuesParser {
         while (pos < text.length()) {
             char c = text.charAt(pos);
             if (c == '\\' && pos + 1 < text.length()) {
-                sb.append(text.charAt(pos + 1)); // 转义字符原样取后一位
+                char next = text.charAt(pos + 1);
+                // 只把 \" 和 \\ 当作转义；材质路径里的 \ 是路径分隔符（如 models\weapon\x），必须保留
+                if (next == '"' || next == '\\') {
+                    sb.append(next);
+                    pos += 2;
+                    continue;
+                }
+                sb.append(c);
+                sb.append(next);
                 pos += 2;
                 continue;
             }

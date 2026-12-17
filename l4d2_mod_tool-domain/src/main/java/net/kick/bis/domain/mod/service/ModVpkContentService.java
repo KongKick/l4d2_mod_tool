@@ -8,12 +8,16 @@ package net.kick.bis.domain.mod.service;
  */
 
 import net.kick.bis.domain.mod.service.support.ModFileLocator;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspPreview;
 import net.kick.bis.domain.vpk.model.valobj.VpkCommitResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkContent;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkNavPreview;
 import net.kick.bis.domain.vpk.model.valobj.VpkPcfPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkPhyInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
 import net.kick.bis.domain.vpk.model.valobj.VpkVtfPreview;
 import net.kick.bis.domain.vpk.service.IVpkContentService;
@@ -64,6 +68,36 @@ public class ModVpkContentService implements IModVpkContentService {
     }
 
     @Override
+    public VpkBspPreview bsp(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.bsp(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
+    public VpkNavPreview nav(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.nav(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
+    public VpkModelPreview model(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.model(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
+    public byte[] modelMesh(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.modelMesh(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
+    public VpkVtfPreview modelTexture(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.modelTexture(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
+    public VpkPhyInfo phy(String addonDir, String fileName, String entryPath) throws IOException {
+        return vpkContentService.phy(resolve(addonDir, fileName), entryPath);
+    }
+
+    @Override
     public VpkEditSessionInfo beginEdit(String addonDir, String fileName) throws IOException {
         return vpkContentService.beginEdit(resolve(addonDir, fileName));
     }
@@ -89,6 +123,36 @@ public class ModVpkContentService implements IModVpkContentService {
     }
 
     @Override
+    public VpkBspPreview readEditBsp(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditBsp(sessionId, entryPath);
+    }
+
+    @Override
+    public VpkNavPreview readEditNav(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditNav(sessionId, entryPath);
+    }
+
+    @Override
+    public VpkModelPreview readEditModel(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditModel(sessionId, entryPath);
+    }
+
+    @Override
+    public byte[] readEditModelMesh(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditModelMesh(sessionId, entryPath);
+    }
+
+    @Override
+    public VpkVtfPreview readEditModelTexture(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditModelTexture(sessionId, entryPath);
+    }
+
+    @Override
+    public VpkPhyInfo readEditPhy(String sessionId, String entryPath) throws IOException {
+        return vpkContentService.readEditPhy(sessionId, entryPath);
+    }
+
+    @Override
     public VpkEditFileInfo writeEditText(String sessionId, String entryPath,
                                          String content, String encoding, String newline) throws IOException {
         return vpkContentService.writeEditText(sessionId, entryPath, content, encoding, newline);
@@ -104,6 +168,12 @@ public class ModVpkContentService implements IModVpkContentService {
     public String exportNut(String addonDir, String fileName, String sessionId,
                             String entryPath, String targetPath) throws IOException {
         return vpkContentService.exportNut(resolve(addonDir, fileName), sessionId, entryPath, targetPath);
+    }
+
+    @Override
+    public String exportObj(String addonDir, String fileName, String sessionId,
+                            String entryPath, String targetPath) throws IOException {
+        return vpkContentService.exportObj(resolve(addonDir, fileName), sessionId, entryPath, targetPath);
     }
 
     @Override

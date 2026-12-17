@@ -1,9 +1,11 @@
 package net.kick.bis.trigger.http.converter;
 
+import net.kick.bis.api.dto.ConflictFileInfoDTO;
 import net.kick.bis.api.dto.ConflictGroupDTO;
 import net.kick.bis.api.dto.ConflictResultDTO;
 import net.kick.bis.api.dto.ConflictTextPreviewDTO;
 import net.kick.bis.api.dto.ConflictVpkDTO;
+import net.kick.bis.domain.conflict.model.valobj.ConflictFileInfo;
 import net.kick.bis.domain.conflict.model.valobj.ConflictGroup;
 import net.kick.bis.domain.conflict.model.valobj.ConflictResult;
 import net.kick.bis.domain.conflict.model.valobj.ConflictTextPreview;
@@ -48,6 +50,16 @@ public class ConflictDtoConverter {
         }
         ConflictTextPreviewDTO dto = new ConflictTextPreviewDTO();
         BeanUtils.copyProperties(preview, dto);
+        return dto;
+    }
+
+    /** 冲突文件条目基础信息：字段同名，直接复制 */
+    public ConflictFileInfoDTO toFileInfoDTO(ConflictFileInfo info) {
+        if (info == null) {
+            return null;
+        }
+        ConflictFileInfoDTO dto = new ConflictFileInfoDTO();
+        BeanUtils.copyProperties(info, dto);
         return dto;
     }
 

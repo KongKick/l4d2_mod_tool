@@ -9,27 +9,41 @@ package net.kick.bis.domain.vpk.service;
  */
 
 import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.domain.vpk.model.valobj.VpkBspPreview;
 import net.kick.bis.domain.vpk.model.valobj.VpkCommitResult;
 import net.kick.bis.domain.vpk.model.valobj.VpkContent;
 import net.kick.bis.domain.vpk.model.valobj.VpkContentEntry;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditFileInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkEditSessionInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkFileData;
+import net.kick.bis.domain.vpk.model.valobj.VpkModelPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkNavPreview;
 import net.kick.bis.domain.vpk.model.valobj.VpkPcfPreview;
+import net.kick.bis.domain.vpk.model.valobj.VpkPhyInfo;
 import net.kick.bis.domain.vpk.model.valobj.VpkTextFile;
 import net.kick.bis.domain.vpk.model.valobj.VpkVtfPreview;
 import net.kick.bis.domain.vpk.service.support.VpkArchive;
+import net.kick.bis.domain.vpk.service.support.VpkBspDecoder;
 import net.kick.bis.domain.vpk.service.support.VpkContentTypes;
 import net.kick.bis.domain.vpk.service.support.VpkEditSession;
+import net.kick.bis.domain.vpk.service.support.VpkModelDecoder;
+import net.kick.bis.domain.vpk.service.support.VpkModelMeshCodec;
+import net.kick.bis.domain.vpk.service.support.VpkModelObjWriter;
+import net.kick.bis.domain.vpk.service.support.VpkNavDecoder;
 import net.kick.bis.domain.vpk.service.support.VpkNucCodec;
 import net.kick.bis.domain.vpk.service.support.VpkPcfDecoder;
+import net.kick.bis.domain.vpk.service.support.VpkPhyDecoder;
 import net.kick.bis.domain.vpk.service.support.VpkRewriter;
+import net.kick.bis.domain.vpk.service.support.VpkSources;
 import net.kick.bis.domain.vpk.service.support.VpkTextCodec;
 import net.kick.bis.domain.vpk.service.support.VpkVtfDecoder;
+import net.kick.bis.types.common.FileTypeConstants;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +53,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -73,6 +88,9 @@ public class VpkContentService implements IVpkContentService {
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private final Map<String, VpkEditSession> sessions = new ConcurrentHashMap<>();
+
+    @Autowired
+    private VpkMaterialLibrary materialLibrary;
 
     @Override
     public VpkContent content(Path vpkPath) throws IOException {
@@ -151,6 +169,107 @@ public class VpkContentService implements IVpkContentService {
             }
             byte[] data = archive.read(entry);
             return VpkPcfDecoder.decode(entry.path(), data);
+        }
+    }
+
+    @Override
+    public VpkBspPreview bsp(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            return VpkBspDecoder.decode(entry.path(), total,
+                    (offset, length) -> archive.readRange(entry, offset, length));
+        }
+    }
+
+    @Override
+    public VpkNavPreview nav(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            if (total > MAX_PREVIEW_BYTES) {
+                throw new IllegalArgumentException("导航网格文件超过 32MB，暂不支持预览");
+            }
+            byte[] data = archive.read(entry);
+            return VpkNavDecoder.decode(entry.path(), data);
+        }
+    }
+
+    @Override
+    public VpkModelPreview model(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            return decode(archive, vpkPath, entryPath).preview();
+        }
+    }
+
+    @Override
+    public byte[] modelMesh(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            return VpkModelMeshCodec.encode(decode(archive, vpkPath, entryPath));
+        }
+    }
+
+    @Override
+    public VpkVtfPreview modelTexture(Path vpkPath, String entryPath) throws IOException {
+        requireVtfPath(entryPath);
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            byte[] data = materialSource(archive, vpkPath).read(entryPath);
+            if (data == null) {
+                throw new IllegalArgumentException("贴图不存在：" + entryPath);
+            }
+            return VpkVtfDecoder.decode(entryPath, data);
+        }
+    }
+
+    @Override
+    public VpkPhyInfo phy(Path vpkPath, String entryPath) throws IOException {
+        try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+            VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+            long total = VpkArchive.totalSize(entry);
+            if (total > MAX_PREVIEW_BYTES) {
+                throw new IllegalArgumentException("物理碰撞文件超过 32MB，暂不支持预览");
+            }
+            byte[] data = archive.read(entry);
+            return VpkPhyDecoder.decode(entry.path(), data);
+        }
+    }
+
+    /** 解码模型三件套：结构文件限当前 VPK 内读取；材质可以落到同目录其他 VPK 与游戏本体 */
+    private VpkModelDecoder.Result decode(VpkArchive archive, Path vpkPath, String entryPath) throws IOException {
+        requireModelPath(entryPath);
+        VpkModelDecoder.Source modelSource = VpkSources.archive(archive, VpkModelDecoder.MAX_FILE_BYTES,
+                VpkSources.ORIGIN_CURRENT);
+        return VpkModelDecoder.decode(entryPath, modelSource, materialSource(archive, vpkPath));
+    }
+
+    /** 解码编辑会话中的模型：被替换过的文件优先取工作区版本 */
+    private VpkModelDecoder.Result decodeSession(VpkEditSession session, String entryPath) throws IOException {
+        requireModelPath(entryPath);
+        VpkModelDecoder.Source modelSource = VpkSources.session(session, VpkModelDecoder.MAX_FILE_BYTES);
+        VpkModelDecoder.Source materialSource = VpkSources.chain(
+                VpkSources.session(session, MAX_PREVIEW_BYTES),
+                materialLibrary.source(session.source()));
+        return VpkModelDecoder.decode(entryPath, modelSource, materialSource);
+    }
+
+    /** 材质来源：当前 VPK → 同目录其他 VPK → 游戏本体 */
+    private VpkModelDecoder.Source materialSource(VpkArchive archive, Path vpkPath) throws IOException {
+        return VpkSources.chain(
+                VpkSources.archive(archive, MAX_PREVIEW_BYTES, VpkSources.ORIGIN_CURRENT),
+                materialLibrary.source(vpkPath));
+    }
+
+    private void requireModelPath(String entryPath) {
+        if (!VpkModelDecoder.isModelPath(entryPath)) {
+            throw new IllegalArgumentException("该文件不是可预览的模型文件：" + entryPath);
+        }
+    }
+
+    /** 模型贴图接口只接受 .vtf 路径：路径来自 /model 返回的 texturePath，不接收任意文件 */
+    private void requireVtfPath(String entryPath) {
+        if (entryPath == null || entryPath.isBlank()
+                || !VpkContentTypes.extension(entryPath).equals(FileTypeConstants.VTF)) {
+            throw new IllegalArgumentException("模型贴图必须是 .vtf 文件：" + entryPath);
         }
     }
 
@@ -274,6 +393,127 @@ public class VpkContentService implements IVpkContentService {
     }
 
     @Override
+    public VpkBspPreview readEditBsp(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                return VpkBspDecoder.decode(entryPath, total,
+                        (offset, length) -> readFileRange(overlay, offset, length));
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                return VpkBspDecoder.decode(entry.path(), total,
+                        (offset, length) -> archive.readRange(entry, offset, length));
+            }
+        }
+    }
+
+    @Override
+    public VpkNavPreview readEditNav(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("导航网格文件超过 32MB，暂不支持预览");
+                }
+                return VpkNavDecoder.decode(entryPath, Files.readAllBytes(overlay));
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("导航网格文件超过 32MB，暂不支持预览");
+                }
+                return VpkNavDecoder.decode(entry.path(), archive.read(entry));
+            }
+        }
+    }
+
+    /** 读取工作区文件指定范围字节，供大文件预览按需读取 */
+    private byte[] readFileRange(Path file, long offset, int length) throws IOException {
+        if (offset < 0 || length < 0) {
+            throw new IllegalArgumentException("读取范围不能为负数");
+        }
+        long total = Files.size(file);
+        if (offset >= total || length == 0) {
+            return new byte[0];
+        }
+        int actual = (int) Math.min(length, total - offset);
+        byte[] data = new byte[actual];
+        try (RandomAccessFile raf = new RandomAccessFile(file.toFile(), "r")) {
+            raf.seek(offset);
+            raf.readFully(data);
+        }
+        return data;
+    }
+
+    @Override
+    public VpkModelPreview readEditModel(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            return decodeSession(session, entryPath).preview();
+        }
+    }
+
+    @Override
+    public byte[] readEditModelMesh(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            return VpkModelMeshCodec.encode(decodeSession(session, entryPath));
+        }
+    }
+
+    @Override
+    public VpkVtfPreview readEditModelTexture(String sessionId, String entryPath) throws IOException {
+        requireVtfPath(entryPath);
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            byte[] data = VpkSources.chain(
+                    VpkSources.session(session, MAX_PREVIEW_BYTES),
+                    materialLibrary.source(session.source())).read(entryPath);
+            if (data == null) {
+                throw new IllegalArgumentException("贴图不存在：" + entryPath);
+            }
+            return VpkVtfDecoder.decode(entryPath, data);
+        }
+    }
+
+    @Override
+    public VpkPhyInfo readEditPhy(String sessionId, String entryPath) throws IOException {
+        VpkEditSession session = requireSession(sessionId);
+        synchronized (session) {
+            session.touch();
+            Path overlay = session.overlay(entryPath);
+            if (overlay != null) {
+                long total = Files.size(overlay);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("物理碰撞文件超过 32MB，暂不支持预览");
+                }
+                return VpkPhyDecoder.decode(entryPath, Files.readAllBytes(overlay));
+            }
+            try (VpkArchive archive = VpkArchive.open(session.source())) {
+                VpkArchive.Entry entry = requireEmbedded(archive, entryPath);
+                long total = VpkArchive.totalSize(entry);
+                if (total > MAX_PREVIEW_BYTES) {
+                    throw new IllegalArgumentException("物理碰撞文件超过 32MB，暂不支持预览");
+                }
+                byte[] data = archive.read(entry);
+                return VpkPhyDecoder.decode(entry.path(), data);
+            }
+        }
+    }
+
+    @Override
     public VpkEditFileInfo writeEditText(String sessionId, String entryPath,
                                          String content, String encoding, String newline) throws IOException {
         VpkEditSession session = requireSession(sessionId);
@@ -316,6 +556,43 @@ public class VpkContentService implements IVpkContentService {
             throw new IOException("写入 .nut 文件失败：" + e.getMessage(), e);
         }
         return target.toAbsolutePath().toString();
+    }
+
+    @Override
+    public String exportObj(Path vpkPath, String sessionId, String entryPath, String targetPath)
+            throws IOException {
+        Path target = requireObjTarget(targetPath);
+        VpkModelDecoder.Result result;
+        if (sessionId != null && !sessionId.isBlank()) {
+            VpkEditSession session = requireSession(sessionId);
+            synchronized (session) {
+                session.touch();
+                result = decodeSession(session, entryPath);
+            }
+        } else {
+            try (VpkArchive archive = VpkArchive.open(vpkPath)) {
+                result = decode(archive, vpkPath, entryPath);
+            }
+        }
+        VpkModelObjWriter.write(result, target);
+        return target.toAbsolutePath().toString();
+    }
+
+    /** 校验 OBJ 导出目标：必须是 .obj 文件且所在目录已存在 */
+    private Path requireObjTarget(String targetPath) {
+        if (targetPath == null || targetPath.isBlank()) {
+            throw new IllegalArgumentException("导出路径不能为空");
+        }
+        Path target = Paths.get(targetPath.trim());
+        String fileName = target.getFileName() == null ? "" : target.getFileName().toString();
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith(FileTypeConstants.obj())) {
+            throw new IllegalArgumentException("只支持导出为 .obj 文件");
+        }
+        Path parent = target.toAbsolutePath().getParent();
+        if (parent == null || !Files.isDirectory(parent)) {
+            throw new IllegalStateException("目标目录不存在：" + parent);
+        }
+        return target;
     }
 
     /** 校验导出目标：必须是 .nut 文件且所在目录已存在 */
