@@ -34,13 +34,13 @@ public class UpdateCheckResult implements Serializable {
     /** 检查状态：待检查 / 完成 / 失败 */
     private UpdateCheckStateEnum state;
 
-    /** 最新 Release 的 tag（如 v0.4.5）；待检查或失败时为 null */
+    /** 最新 Release 的 tag（如 v0.4.6）；待检查或失败时为 null */
     private String latestVersion;
 
     /** Release 页面地址；待检查或失败时为 null */
     private String releaseUrl;
 
-    /** 安装包文件名（如 l4d2-mod-tool_0.4.5_x64-setup.exe）；Release 未上传安装包时为 null */
+    /** 安装包文件名（如 l4d2-mod-tool_0.4.6_x64-setup.exe）；Release 未上传安装包时为 null */
     private String assetName;
 
     /** 安装包下载直链；Release 未上传安装包时为 null，此时只能去页面手动下载 */
