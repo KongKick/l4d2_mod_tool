@@ -61,7 +61,7 @@ public class ChatService implements IChatService {
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();
 
     /**
-     * 返回配置表中的 Agent 列表（不做运行状态校验）。
+     * 返回配置表中已启用（is-enabled 不为 false）的 Agent 列表。
      *
      * @return Agent 列表；配置对象或 tables 为空时返回空列表
      */
@@ -73,6 +73,8 @@ public class ChatService implements IChatService {
         if (MapUtils.isEmpty(tables)) return Collections.emptyList();
         return tables.values().stream()
                 .filter(Objects::nonNull)
+                // 与 AiAgentAutoConfig 装配时的过滤保持一致：is-enabled=false 的配置未装配，不应出现在可选列表里
+                .filter(AiAgentConfigTableVO::getIsEnabled)
                 .map(AiAgentConfigTableVO::getAgent)
                 .filter(Objects::nonNull)
                 .toList();

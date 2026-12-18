@@ -22,6 +22,7 @@ import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.NoSuchMessageException;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -49,7 +50,11 @@ import java.util.stream.Collectors;
  */
 
 // TODO(重构): 静态字段 applicationContext 承载容器引用，属于全局可变静态状态：多上下文/单测并行时会互相覆盖，且无法通过构造注入替换，建议改为普通 Bean 注入 ApplicationContext。
+// @Lazy(false)：application.yml 开启了 spring.main.lazy-initialization=true，若不在启动期强制实例化本 Bean，
+// setApplicationContext 不会被回调，静态字段一直为 null；AI 装配链在 ApplicationReadyEvent 阶段
+// 静态调用 getBean/registerBean 时就会 NPE。这里必须显式关闭延迟初始化（LazyInitializationBeanFactoryPostProcessor 会尊重显式值）。
 @Component
+@Lazy(false)
 public class SpringUtil implements ApplicationContextAware {
 
     /** 当前应用的 ApplicationContext */

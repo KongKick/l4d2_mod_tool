@@ -1,9 +1,9 @@
 ai:
   agent:
     config:
-      enabled: false
       tables:
         testAgent:
+          is-enabled: false
           app-name: testAgent
           agent:
             agent-id: 100001

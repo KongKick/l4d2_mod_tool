@@ -28,6 +28,11 @@ import java.util.Map;
 public class AiAgentConfigTableVO {
 
     /**
+     * 是否装配这个agent
+     */
+    private Boolean isEnabled = true;
+
+    /**
      * 应用名称
      */
     private String appName;

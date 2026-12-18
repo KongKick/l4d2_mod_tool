@@ -36,3 +36,7 @@ spring:
       - org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfiguration
       - org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration
       - com.google.adk.models.springai.autoconfigure.SpringAIAutoConfiguration
+ai:
+  agent:
+    config:
+      enabled: true

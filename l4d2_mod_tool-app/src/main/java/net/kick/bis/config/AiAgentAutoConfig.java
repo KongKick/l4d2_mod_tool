@@ -8,7 +8,9 @@ package net.kick.bis.config;
  */
 
 import com.alibaba.fastjson2.JSON;
+import com.google.adk.utils.CollectionUtils;
 import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.model.valobj.properties.AiAgentAutoConfigProperties;
 import net.kick.bis.domain.agent.service.IArmoryService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +21,9 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * 智能体自动装配配置，应用启动完成后按配置表批量注册智能体。
@@ -57,8 +62,15 @@ public class AiAgentAutoConfig implements ApplicationListener<ApplicationReadyEv
             return;
         }
         try {
-            log.info("Ai Agent 智能体装配 {}", JSON.toJSONString(aiAgentAutoConfigProperties.getTables().values()));
-            armoryService.acceptArmoryAgents(new ArrayList<>(aiAgentAutoConfigProperties.getTables().values()));
+            Collection<AiAgentConfigTableVO> values = aiAgentAutoConfigProperties.getTables().values();
+            if (CollectionUtils.isNullOrEmpty(values)){
+                log.info("Ai Agent 暂无智能体可装配");
+            }
+            List<AiAgentConfigTableVO> list = values.stream().filter(Objects::nonNull)
+                    .filter(AiAgentConfigTableVO::getIsEnabled)
+                    .toList();
+            log.info("Ai Agent 智能体装配 {}", JSON.toJSONString(list));
+            armoryService.acceptArmoryAgents(list);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }

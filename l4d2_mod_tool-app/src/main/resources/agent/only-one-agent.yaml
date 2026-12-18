@@ -6,6 +6,7 @@ ai:
       enabled: false
       tables:
         testAgent03:
+          is-enabled: true
           app-name: testAgent01
           agent:
             agent-id: 100002
