@@ -14,19 +14,25 @@ import com.google.adk.models.BaseLlm;
 import com.google.adk.models.BaseLlmConnection;
 import com.google.adk.models.LlmRequest;
 import com.google.adk.models.LlmResponse;
-import com.google.adk.models.springai.MessageConverter;
 import com.google.adk.models.springai.error.SpringAIErrorMapper;
 import com.google.adk.models.springai.observability.SpringAIObservabilityHandler;
 import com.google.adk.models.springai.properties.SpringAIProperties;
 import io.reactivex.rxjava3.core.BackpressureStrategy;
 import io.reactivex.rxjava3.core.Flowable;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.StreamingChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.util.StringUtils;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 把 Spring AI 的 ChatModel 适配为 ADK 的 BaseLlm，支持同步与流式生成
@@ -40,7 +46,7 @@ public class SimSpringAI extends BaseLlm {
     private final ChatModel chatModel;
     private final StreamingChatModel streamingChatModel;
     private final ObjectMapper objectMapper;
-    private final MessageConverter messageConverter;
+    private final MultimodalMessageConverter messageConverter;
     private final SpringAIObservabilityHandler observabilityHandler;
 
     // TODO(重构): 8 个构造器重复初始化 objectMapper/messageConverter/observabilityHandler（且各自 new ObjectMapper），
@@ -235,48 +241,98 @@ public class SimSpringAI extends BaseLlm {
 
         return Flowable.create(
                 emitter -> {
+                    // 单次 LLM 调用的流式状态：累加正式回答与工具调用参数分片；
+                    // 流结束时要补发一条 partial=false 的最终事件，ADK 才会结束本轮并把完整回答写入会话历史
+                    final StringBuilder fullText = new StringBuilder();
+                    final List<ToolCallAccumulator> toolAccumulators = new ArrayList<>();
+                    final AtomicReference<Disposable> subscriptionRef = new AtomicReference<>();
                     try {
                         Prompt prompt = messageConverter.toLlmPrompt(llmRequest);
                         observabilityHandler.logRequest(prompt.toString(), model());
 
                         Flux<ChatResponse> responseFlux = streamingChatModel.stream(prompt);
 
-                        responseFlux
-                                .doOnError(
-                                        error -> {
-                                            observabilityHandler.recordError(context, error);
-                                            SpringAIErrorMapper.MappedError mappedError =
-                                                    SpringAIErrorMapper.mapError(error);
-                                            emitter.onError(
-                                                    new RuntimeException(mappedError.getNormalizedMessage(), error));
-                                        })
-                                .subscribe(
-                                        chatResponse -> {
-                                            try {
-                                                // Use enhanced streaming-aware conversion
-                                                LlmResponse llmResponse =
-                                                        messageConverter.toLlmResponse(chatResponse, true);
-                                                emitter.onNext(llmResponse);
-                                            } catch (Exception e) {
-                                                observabilityHandler.recordError(context, e);
-                                                SpringAIErrorMapper.MappedError mappedError =
-                                                        SpringAIErrorMapper.mapError(e);
-                                                emitter.onError(
-                                                        new RuntimeException(mappedError.getNormalizedMessage(), e));
+                        Disposable disposable = responseFlux.subscribe(
+                                chatResponse -> {
+                                    if (emitter.isCancelled()) {
+                                        return;
+                                    }
+                                    try {
+                                        AssistantMessage message = chatResponse == null
+                                                || chatResponse.getResult() == null
+                                                ? null
+                                                : chatResponse.getResult().getOutput();
+                                        if (message == null) {
+                                            return;
+                                        }
+                                        // 推理增量（DeepSeek/OpenAI 兼容协议的 reasoning_content）
+                                        String thoughtDelta = MultimodalMessageConverter.extractReasoningContent(message);
+                                        // 正式回答增量
+                                        String textDelta = message.getText();
+                                        boolean hasThought = thoughtDelta != null && !thoughtDelta.isEmpty();
+                                        boolean hasText = textDelta != null && !textDelta.isEmpty();
+                                        if (hasText) {
+                                            fullText.append(textDelta);
+                                        }
+                                        // 流式工具调用是分片下发的（id/name 只在首片，arguments 逐片追加），先聚合不直接下发
+                                        List<AssistantMessage.ToolCall> deltaToolCalls = message.getToolCalls();
+                                        if (deltaToolCalls != null && !deltaToolCalls.isEmpty()) {
+                                            mergeToolCallDeltas(toolAccumulators, deltaToolCalls);
+                                        }
+                                        if (hasThought || hasText) {
+                                            emitter.onNext(messageConverter.toStreamingPartialResponse(
+                                                    hasThought ? thoughtDelta : null,
+                                                    hasText ? textDelta : null));
+                                        }
+                                    } catch (Exception e) {
+                                        observabilityHandler.recordError(context, e);
+                                        SpringAIErrorMapper.MappedError mappedError = SpringAIErrorMapper.mapError(e);
+                                        emitter.onError(new RuntimeException(mappedError.getNormalizedMessage(), e));
+                                    }
+                                },
+                                error -> {
+                                    if (emitter.isCancelled()) {
+                                        return;
+                                    }
+                                    observabilityHandler.recordError(context, error);
+                                    SpringAIErrorMapper.MappedError mappedError =
+                                            SpringAIErrorMapper.mapError(error);
+                                    emitter.onError(
+                                            new RuntimeException(mappedError.getNormalizedMessage(), error));
+                                },
+                                () -> {
+                                    if (emitter.isCancelled()) {
+                                        return;
+                                    }
+                                    try {
+                                        List<AssistantMessage.ToolCall> toolCalls = new ArrayList<>();
+                                        for (ToolCallAccumulator accumulator : toolAccumulators) {
+                                            AssistantMessage.ToolCall toolCall = accumulator.build();
+                                            if (toolCall != null) {
+                                                toolCalls.add(toolCall);
                                             }
-                                        },
-                                        error -> {
-                                            observabilityHandler.recordError(context, error);
-                                            SpringAIErrorMapper.MappedError mappedError =
-                                                    SpringAIErrorMapper.mapError(error);
-                                            emitter.onError(
-                                                    new RuntimeException(mappedError.getNormalizedMessage(), error));
-                                        },
-                                        () -> {
-                                            // Record success for streaming completion
-                                            observabilityHandler.recordSuccess(context, 0, 0, 0);
-                                            emitter.onComplete();
-                                        });
+                                        }
+                                        // 补发最终非 partial 事件：完成 ADK 本轮流程并把完整回答/工具调用存入会话
+                                        emitter.onNext(messageConverter.toStreamingFinalResponse(
+                                                fullText.toString(), toolCalls));
+                                        observabilityHandler.recordSuccess(context, 0, 0, 0);
+                                        emitter.onComplete();
+                                    } catch (Exception e) {
+                                        observabilityHandler.recordError(context, e);
+                                        SpringAIErrorMapper.MappedError mappedError =
+                                                SpringAIErrorMapper.mapError(e);
+                                        emitter.onError(
+                                                new RuntimeException(mappedError.getNormalizedMessage(), e));
+                                    }
+                                });
+                        subscriptionRef.set(disposable);
+                        // 客户端断开或 ADK 取消订阅时，及时取消上游模型流，避免模型继续空跑生成
+                        emitter.setCancellable(() -> {
+                            Disposable current = subscriptionRef.get();
+                            if (current != null && !current.isDisposed()) {
+                                current.dispose();
+                            }
+                        });
                     } catch (Exception e) {
                         observabilityHandler.recordError(context, e);
                         SpringAIErrorMapper.MappedError mappedError = SpringAIErrorMapper.mapError(e);
@@ -284,6 +340,97 @@ public class SimSpringAI extends BaseLlm {
                     }
                 },
                 BackpressureStrategy.BUFFER);
+    }
+
+    /**
+     * 把流式工具调用分片合并到累加器列表。
+     * OpenAI 兼容协议的流式 tool_calls 只有首片带 id/name，后续分片只带 arguments 增量。
+     */
+    private static void mergeToolCallDeltas(List<ToolCallAccumulator> accumulators,
+                                            List<AssistantMessage.ToolCall> deltas) {
+        for (int i = 0; i < deltas.size(); i++) {
+            AssistantMessage.ToolCall delta = deltas.get(i);
+            if (delta == null) {
+                continue;
+            }
+            ToolCallAccumulator target = null;
+            if (StringUtils.hasText(delta.id())) {
+                // 带 id 的片段：按 id 精确匹配；找不到说明是模型发起的新一轮（可能是并行）工具调用，必须新建累加器
+                for (ToolCallAccumulator accumulator : accumulators) {
+                    if (delta.id().equals(accumulator.id)) {
+                        target = accumulator;
+                        break;
+                    }
+                }
+                if (target == null) {
+                    target = new ToolCallAccumulator();
+                    accumulators.add(target);
+                }
+            } else if (StringUtils.hasText(delta.name())) {
+                // 无 id 但带 name：部分网关每个参数续片都会重复 name，按同名匹配已有调用；同名调用只有一个时才复用
+                for (ToolCallAccumulator accumulator : accumulators) {
+                    if (delta.name().equals(accumulator.name)) {
+                        target = accumulator;
+                    }
+                }
+                if (target == null) {
+                    target = new ToolCallAccumulator();
+                    accumulators.add(target);
+                }
+            } else {
+                // 纯参数续片（无 id 无 name）：按本次分片下标对应的累加器续写；越界时退回最后一个，避免把并行调用错并到第一条
+                if (i < accumulators.size()) {
+                    target = accumulators.get(i);
+                } else if (!accumulators.isEmpty()) {
+                    target = accumulators.get(accumulators.size() - 1);
+                } else {
+                    target = new ToolCallAccumulator();
+                    accumulators.add(target);
+                }
+            }
+            target.merge(delta);
+        }
+    }
+
+    /**
+     * 单个流式工具调用的参数累加器。
+     */
+    private static final class ToolCallAccumulator {
+        private String id;
+        private String type;
+        private String name;
+        private final StringBuilder arguments = new StringBuilder();
+
+        private void merge(AssistantMessage.ToolCall delta) {
+            if (StringUtils.hasText(delta.id()) && !StringUtils.hasText(this.id)) {
+                this.id = delta.id();
+            }
+            if (StringUtils.hasText(delta.type())) {
+                this.type = delta.type();
+            }
+            if (StringUtils.hasText(delta.name()) && !StringUtils.hasText(this.name)) {
+                this.name = delta.name();
+            }
+            if (delta.arguments() != null) {
+                this.arguments.append(delta.arguments());
+            }
+        }
+
+        private AssistantMessage.ToolCall build() {
+            if (!StringUtils.hasText(this.name)) {
+                return null;
+            }
+            // 极端网关可能不返回工具调用 id；生成一个临时 id 让 ADK 与 Spring AI 的调用/结果能配对
+            String callId = StringUtils.hasText(this.id)
+                    ? this.id
+                    : "call_" + UUID.randomUUID().toString().replace("-", "");
+            String args = this.arguments.length() == 0 ? "{}" : this.arguments.toString();
+            return new AssistantMessage.ToolCall(
+                    callId,
+                    StringUtils.hasText(this.type) ? this.type : "function",
+                    this.name,
+                    args);
+        }
     }
 
     /**

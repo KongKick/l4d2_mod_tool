@@ -8,7 +8,10 @@ package net.kick.bis.trigger.http;
  * 注意：这是本模块中唯一与 L4D2 本地工具无关的接口，属于独立的智能体上下文。
  */
 
+import com.google.adk.events.Event;
 import com.google.adk.utils.CollectionUtils;
+import com.google.genai.types.Part;
+import io.reactivex.rxjava3.disposables.Disposable;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.api.IAgentService;
 import net.kick.bis.api.dto.*;
@@ -22,11 +25,16 @@ import net.kick.bis.types.enums.ResponseCode;
 import net.kick.bis.types.exception.AppException;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * AI 智能体接口：查询智能体配置、创建会话、普通对话与流式对话。
@@ -167,28 +175,200 @@ public class AgentServiceController implements IAgentService {
      * 副作用：HTTP 长连接；订阅回调在领域层的线程上执行，会持续写响应体
      */
     @Override
-    @PostMapping("/chatStream")
+    @PostMapping(value = "/chatStream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseBodyEmitter chatStream(@RequestBody ChatRequestDTO requestDTO) {
         ResponseBodyEmitter emitter = new ResponseBodyEmitter(3 * 60 * 1000L);
+        // 每轮 LLM 输出内，已通过 partial 事件流式发给前端的思考/正文文本；
+        // 流结束时的非 partial 聚合事件内容与其一致，不重复下发，只用于 ADK 落会话历史。
+        final StringBuilder streamedText = new StringBuilder();
+        final StringBuilder streamedThought = new StringBuilder();
+        final AtomicReference<Disposable> subscriptionRef = new AtomicReference<>();
         try {
             log.info("流式对话 agentId:{} userId:{} sessionId:{} message:{}", requestDTO.getAgentId(), requestDTO.getUserId(), requestDTO.getSessionId(), requestDTO.getMessage());
-            chatService.handleMessageStream(requestDTO.getAgentId(), requestDTO.getUserId(), requestDTO.getSessionId(), requestDTO.getMessage())
+            Disposable subscription = chatService.handleMessageStream(requestDTO.getAgentId(), requestDTO.getUserId(), requestDTO.getSessionId(), requestDTO.getMessage())
                     .subscribe(
                             event -> {
+                                if (event == null) {
+                                    return;
+                                }
                                 try {
-                                    emitter.send(event.stringifyContent());
+                                    ExtractedText extracted = extractEventText(event);
+                                    boolean partial = event.partial().orElse(false);
+                                    if (partial) {
+                                        // 流式增量：边生成边推送
+                                        if (!extracted.thought().isEmpty()) {
+                                            streamedThought.append(extracted.thought());
+                                            sendStreamEvent(emitter, "thinking", extracted.thought());
+                                        }
+                                        if (!extracted.text().isEmpty()) {
+                                            streamedText.append(extracted.text());
+                                            sendStreamEvent(emitter, "content", extracted.text());
+                                        }
+                                    } else {
+                                        // 非 partial：非流式单条响应，或流式结束时的聚合响应
+                                        if (!extracted.thought().isEmpty()) {
+                                            String delta = consumeFinalDelta(streamedThought, extracted.thought());
+                                            if (!delta.isEmpty()) {
+                                                sendStreamEvent(emitter, "thinking", delta);
+                                            }
+                                        }
+                                        if (!extracted.text().isEmpty()) {
+                                            String delta = consumeFinalDelta(streamedText, extracted.text());
+                                            if (!delta.isEmpty()) {
+                                                sendStreamEvent(emitter, "content", delta);
+                                            }
+                                        }
+                                        // 一轮模型输出结束（含工具调用前的输出），清空已发送缓存，下一轮重新累计
+                                        streamedThought.setLength(0);
+                                        streamedText.setLength(0);
+                                    }
+                                } catch (IOException e) {
+                                    log.debug("流式对话客户端已断开: {}", e.getMessage());
+                                    emitter.completeWithError(e);
                                 } catch (Exception e) {
-                                    log.error("流式对话发送失败", e);
+                                    log.error("流式对话事件处理失败", e);
                                     emitter.completeWithError(e);
                                 }
                             },
-                            emitter::completeWithError,
-                            emitter::complete
+                            error -> {
+                                log.error("流式对话失败", error);
+                                sendErrorAndComplete(emitter, error);
+                            },
+                            () -> {
+                                try {
+                                    sendStreamEvent(emitter, "done", null);
+                                    emitter.complete();
+                                } catch (Exception e) {
+                                    log.debug("流式对话结束发送失败（连接可能已断开）: {}", e.getMessage());
+                                    emitter.completeWithError(e);
+                                }
+                            }
                     );
+            subscriptionRef.set(subscription);
+            // 客户端断开、超时或完成时取消上游订阅，停止继续消耗模型
+            emitter.onCompletion(() -> disposeQuietly(subscriptionRef.get()));
+            emitter.onTimeout(() -> {
+                disposeQuietly(subscriptionRef.get());
+                emitter.complete();
+            });
         } catch (Exception e) {
             log.error("流式对话失败", e);
-            emitter.completeWithError(e);
+            sendErrorAndComplete(emitter, e);
         }
         return emitter;
+    }
+
+    /**
+     * 从 ADK 事件中拆分思考文本与正式回答文本（忽略工具调用/工具响应等非文本 Part）。
+     */
+    private static ExtractedText extractEventText(Event event) {
+        if (event == null || event.content().isEmpty()) {
+            return new ExtractedText("", "");
+        }
+        StringBuilder thought = new StringBuilder();
+        StringBuilder text = new StringBuilder();
+        for (Part part : event.content().get().parts().orElse(Collections.emptyList())) {
+            if (part.text().isEmpty() || part.text().get().isEmpty()) {
+                continue;
+            }
+            if (part.thought().orElse(false)) {
+                thought.append(part.text().get());
+            } else {
+                text.append(part.text().get());
+            }
+        }
+        return new ExtractedText(thought.toString(), text.toString());
+    }
+
+    /**
+     * 计算非 partial 最终文本相对已流式发送内容的增量：
+     * 流式聚合结果等于已发送内容时返回空串；没有流式增量（非流式单条响应）时返回全文。
+     */
+    private static String consumeFinalDelta(StringBuilder streamed, String full) {
+        if (full == null || full.isEmpty()) {
+            return "";
+        }
+        if (streamed.length() == 0) {
+            return full;
+        }
+        String sent = streamed.toString();
+        if (full.equals(sent)) {
+            return "";
+        }
+        if (full.startsWith(sent)) {
+            return full.substring(sent.length());
+        }
+        // 极端情况下聚合文本与前序分片不一致：宁可不发也不要把整段回答重复显示一遍
+        log.debug("流式最终文本与前序增量不一致，跳过重复输出");
+        return "";
+    }
+
+    /**
+     * 发送一条 SSE 数据帧：data: {"type":"thinking|content|done","delta":"..."}\n\n
+     */
+    private static void sendStreamEvent(ResponseBodyEmitter emitter, String type, String delta) throws IOException {
+        String payload;
+        if ("done".equals(type)) {
+            payload = "{\"type\":\"done\"}";
+        } else {
+            payload = "{\"type\":\"" + type + "\",\"delta\":\"" + escapeJson(delta == null ? "" : delta) + "\"}";
+        }
+        byte[] bytes = ("data: " + payload + "\n\n").getBytes(StandardCharsets.UTF_8);
+        emitter.send(bytes, new MediaType("text", "event-stream", StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 发送错误帧并结束响应：前端收到后按普通异常展示请求失败原因。
+     */
+    private static void sendErrorAndComplete(ResponseBodyEmitter emitter, Throwable error) {
+        String message = error == null || StringUtils.isBlank(error.getMessage())
+                ? "对话失败"
+                : error.getMessage();
+        try {
+            String payload = "{\"type\":\"error\",\"message\":\"" + escapeJson(message) + "\"}";
+            byte[] bytes = ("data: " + payload + "\n\n").getBytes(StandardCharsets.UTF_8);
+            emitter.send(bytes, new MediaType("text", "event-stream", StandardCharsets.UTF_8));
+            emitter.complete();
+        } catch (Exception sendError) {
+            log.debug("发送流式错误帧失败（连接可能已断开）: {}", sendError.getMessage());
+            emitter.completeWithError(error == null ? sendError : error);
+        }
+    }
+
+    private static void disposeQuietly(Disposable disposable) {
+        if (disposable != null && !disposable.isDisposed()) {
+            disposable.dispose();
+        }
+    }
+
+    /**
+     * JSON 字符串转义（仅处理控制字符与引号/反斜杠，中文按 UTF-8 原样输出）。
+     */
+    private static String escapeJson(String value) {
+        StringBuilder sb = new StringBuilder(value.length() + 16);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 单个 ADK 事件拆分出的思考文本与正式回答文本 */
+    private record ExtractedText(String thought, String text) {
     }
 }

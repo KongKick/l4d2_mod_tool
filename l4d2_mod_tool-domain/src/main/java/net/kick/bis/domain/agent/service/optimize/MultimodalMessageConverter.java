@@ -20,6 +20,7 @@ import com.google.adk.models.springai.MessageConverter;
 import com.google.adk.models.springai.ToolConverter;
 import com.google.genai.types.Content;
 import com.google.genai.types.FunctionCall;
+import com.google.genai.types.FunctionResponse;
 import com.google.genai.types.Part;
 import org.springframework.ai.chat.messages.*;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -49,6 +50,8 @@ public class MultimodalMessageConverter extends MessageConverter {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE_REFERENCE =
             new TypeReference<>() {};
+    /** Spring AI OpenAI 流式响应把 choice.message.reasoning_content 放在 AssistantMessage 元数据的这个键下 */
+    private static final String REASONING_CONTENT_KEY = "reasoningContent";
 
     private final ObjectMapper objectMapper;
     private final ToolConverter toolConverter;
@@ -121,6 +124,9 @@ public class MultimodalMessageConverter extends MessageConverter {
 
                 // 始终设置工具回调
                 optionsBuilder.toolCallbacks(toolCallbacks);
+                // 工具调用交给 ADK 在事件流里统一执行：关掉 Spring AI 的内部自动执行，
+                // 否则流式工具调用分片（参数尚未拼完整）会被 Spring AI 提前执行或吞掉，ADK 也拿不到 functionCall 事件
+                optionsBuilder.internalToolExecutionEnabled(false);
 
                 // 如果已有聊天选项属性，则进行复制
                 if (chatOptions != null) {
@@ -189,17 +195,24 @@ public class MultimodalMessageConverter extends MessageConverter {
 
     private List<Message> handleUserContent(Content content) {
         StringBuilder textBuilder = new StringBuilder();
-        List<ToolResponseMessage> toolResponseMessages = new ArrayList<>();
+        List<ToolResponseMessage.ToolResponse> toolResponses = new ArrayList<>();
         List<Media> mediaList = new ArrayList<>();
 
         for (Part part : content.parts().orElse(List.of())) {
+            if (part.thought().orElse(false)) {
+                // 思考过程只用于展示，不参与下一轮模型输入
+                continue;
+            }
             if (part.text().isPresent()) {
                 textBuilder.append(part.text().get());
             } else if (part.functionResponse().isPresent()) {
-                // TODO: Spring AI 1.1.0 的 ToolResponseMessage 构造器是受保护的
-                // 目前暂时跳过用户消息中的工具响应
-                // 待 Spring AI 提供用于创建 ToolResponseMessage 的公开 API 后，
-                // 将在后续更新中解决此问题
+                // ADK 执行完本地工具后，会把工具结果作为 functionResponse 放进 user 角色的 Content 里；
+                // 这里必须转成 Spring AI 的 ToolResponseMessage，否则下一轮模型看不到工具执行结果。
+                FunctionResponse functionResponse = part.functionResponse().get();
+                toolResponses.add(new ToolResponseMessage.ToolResponse(
+                        functionResponse.id().orElse(""),
+                        functionResponse.name().orElse(""),
+                        toJson(functionResponse.response().orElse(Map.of()))));
             } else if (part.inlineData().isPresent()) {
                 // 处理内联媒体数据（图片、音频、视频等）
                 com.google.genai.types.Blob blob = part.inlineData().get();
@@ -238,12 +251,14 @@ public class MultimodalMessageConverter extends MessageConverter {
         }
 
         List<Message> messages = new ArrayList<>();
-        // 创建包含文本的 UserMessage
-        // TODO: 媒体附件支持 - 在 Spring AI 1.1.0 中，带媒体参数的 UserMessage 构造器是私有的
-        // 目前仅支持文本内容 修复媒体文件支持
-        messages.add(UserMessage.builder().text(textBuilder.toString()).media(mediaList).build());
-        messages.addAll(toolResponseMessages);
-
+        // 有工具结果时必须先放 ToolResponseMessage：OpenAI 协议要求 tool 消息紧跟在带 tool_calls 的 assistant 消息之后
+        if (!toolResponses.isEmpty()) {
+            messages.add(ToolResponseMessage.builder().responses(toolResponses).build());
+        }
+        // 创建包含文本的 UserMessage；纯工具响应事件没有文本与媒体，不再额外塞一条空 user 消息
+        if (!textBuilder.isEmpty() || !mediaList.isEmpty() || messages.isEmpty()) {
+            messages.add(UserMessage.builder().text(textBuilder.toString()).media(mediaList).build());
+        }
 
         return messages;
     }
@@ -253,6 +268,10 @@ public class MultimodalMessageConverter extends MessageConverter {
         List<AssistantMessage.ToolCall> toolCalls = new ArrayList<>();
 
         for (Part part : content.parts().orElse(List.of())) {
+            if (part.thought().orElse(false)) {
+                // 思考过程不回灌给模型：保持 assistant 历史只含正式回答与工具调用
+                continue;
+            }
             if (part.text().isPresent()) {
                 textBuilder.append(part.text().get());
             } else if (part.functionCall().isPresent()) {
@@ -362,6 +381,75 @@ public class MultimodalMessageConverter extends MessageConverter {
         return true;
     }
 
+    /**
+     * 从 Spring AI 助手消息元数据中取出流式推理增量（reasoning_content）。
+     *
+     * @param message Spring AI 助手消息
+     * @return 推理增量文本；无推理内容时返回空串
+     */
+    public static String extractReasoningContent(AssistantMessage message) {
+        if (message == null || message.getMetadata() == null) {
+            return "";
+        }
+        Object value = message.getMetadata().get(REASONING_CONTENT_KEY);
+        return value instanceof String text ? text : "";
+    }
+
+    /**
+     * 构造流式增量响应（partial=true）：只用于实时推给前端展示，不会被 ADK 写入会话历史。
+     *
+     * @param thoughtDelta 本次推理增量（thought=true 的 Part），可为空
+     * @param textDelta    本次正式回答增量，可为空
+     * @return ADK 流式增量 LlmResponse
+     */
+    public LlmResponse toStreamingPartialResponse(String thoughtDelta, String textDelta) {
+        List<Part> parts = new ArrayList<>();
+        if (thoughtDelta != null && !thoughtDelta.isEmpty()) {
+            // ADK 用 Part.thought=true 标识思考过程，前端据此把推理与正式回答分开展示
+            parts.add(Part.builder().text(thoughtDelta).thought(true).build());
+        }
+        if (textDelta != null && !textDelta.isEmpty()) {
+            parts.add(Part.fromText(textDelta));
+        }
+        Content content = Content.builder().role("model").parts(parts).build();
+        return LlmResponse.builder()
+                .content(content)
+                .partial(true)
+                .turnComplete(false)
+                .build();
+    }
+
+    /**
+     * 构造流式结束时的完整响应（partial=false）：内容为整轮累计文本与聚合后的工具调用，
+     * 由 ADK 作为最终事件写入会话历史，保证多轮对话与工具调用的上下文完整。
+     *
+     * @param fullText  本轮累计的正式回答全文
+     * @param toolCalls 聚合后的完整工具调用列表，可为空
+     * @return ADK 最终 LlmResponse
+     */
+    public LlmResponse toStreamingFinalResponse(String fullText, List<AssistantMessage.ToolCall> toolCalls) {
+        List<Part> parts = new ArrayList<>();
+        if (fullText != null && !fullText.isEmpty()) {
+            parts.add(Part.fromText(fullText));
+        }
+        if (toolCalls != null) {
+            for (AssistantMessage.ToolCall toolCall : toolCalls) {
+                if (toolCall != null) {
+                    Part part = toFunctionCallPart(toolCall);
+                    if (part != null) {
+                        parts.add(part);
+                    }
+                }
+            }
+        }
+        Content content = Content.builder().role("model").parts(parts).build();
+        return LlmResponse.builder()
+                .content(content)
+                .partial(false)
+                .turnComplete(true)
+                .build();
+    }
+
     private Content convertAssistantMessageToContent(AssistantMessage assistantMessage) {
         List<Part> parts = new ArrayList<>();
 
@@ -372,24 +460,35 @@ public class MultimodalMessageConverter extends MessageConverter {
 
         // 添加工具调用
         for (AssistantMessage.ToolCall toolCall : assistantMessage.getToolCalls()) {
-            if ("function".equals(toolCall.type())) {
-                try {
-                    Map<String, Object> args =
-                            objectMapper.readValue(toolCall.arguments(), MAP_TYPE_REFERENCE);
-
-                    // 创建包含 ID、名称和参数的 FunctionCall，以保留工具调用 ID
-                    FunctionCall functionCall =
-                            FunctionCall.builder().id(toolCall.id()).name(toolCall.name()).args(args).build();
-
-                    // 创建包含 FunctionCall 的 Part（保留 ID）
-                    parts.add(Part.builder().functionCall(functionCall).build());
-                } catch (JsonProcessingException e) {
-                    throw MessageConversionException.jsonParsingFailed("tool call arguments", e);
+            if (toolCall != null) {
+                Part part = toFunctionCallPart(toolCall);
+                if (part != null) {
+                    parts.add(part);
                 }
             }
         }
 
         return Content.builder().role("model").parts(parts).build();
+    }
+
+    /**
+     * Spring AI ToolCall → ADK FunctionCall Part（保留工具调用 ID，供工具结果回传时配对）。
+     */
+    private Part toFunctionCallPart(AssistantMessage.ToolCall toolCall) {
+        if (!"function".equals(toolCall.type())) {
+            return null;
+        }
+        try {
+            String arguments = toolCall.arguments() == null || toolCall.arguments().isBlank()
+                    ? "{}"
+                    : toolCall.arguments();
+            Map<String, Object> args = objectMapper.readValue(arguments, MAP_TYPE_REFERENCE);
+            FunctionCall functionCall =
+                    FunctionCall.builder().id(toolCall.id()).name(toolCall.name()).args(args).build();
+            return Part.builder().functionCall(functionCall).build();
+        } catch (JsonProcessingException e) {
+            throw MessageConversionException.jsonParsingFailed("tool call arguments", e);
+        }
     }
 
     private String toJson(Object object) {

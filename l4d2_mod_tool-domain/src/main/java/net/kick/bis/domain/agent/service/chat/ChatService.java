@@ -9,6 +9,8 @@ package net.kick.bis.domain.agent.service.chat;
  * 结构说明：Spring 单例，持有 userId→sessionId 的内存映射（进程内状态）。
  */
 
+import com.google.adk.agents.RunConfig;
+import com.google.adk.agents.RunConfig.StreamingMode;
 import com.google.adk.events.Event;
 import com.google.adk.runner.InMemoryRunner;
 import com.google.adk.sessions.Session;
@@ -155,6 +157,20 @@ public class ChatService implements IChatService {
      * 副作用：订阅事件流即触发模型推理（网络调用）。
      */
     public Flowable<Event> handleMessageStream(ChatCommandEntity chatCommandEntity){
+        // /chatStream 走 SSE 模式：逐片产出 partial 事件，前端才能慢慢显示正文与思考过程
+        return executeMessage(chatCommandEntity, StreamingMode.SSE);
+    }
+
+    /**
+     * 按指定流式模式执行一次会话：SSE 用于流式接口，NONE 用于同步接口（单次返回完整结果）。
+     *
+     * @param chatCommandEntity 会话命令（含 agentId/userId/sessionId 与多模态输入）
+     * @param streamingMode     ADK 流式模式
+     * @return ADK 事件流；入参为 null 时返回 null
+     * @throws AppException 智能体未注册、会话 id 缺失或输入内容为空
+     * 副作用：订阅事件流即触发模型推理（网络调用）。
+     */
+    private Flowable<Event> executeMessage(ChatCommandEntity chatCommandEntity, StreamingMode streamingMode){
         if (Objects.isNull(chatCommandEntity)) return null;
 
         String agentId = chatCommandEntity.getAgentId();
@@ -205,8 +221,9 @@ public class ChatService implements IChatService {
         }
         InMemoryRunner runner = aiAgentRegisterVO.getRunner();
         Content content = Content.builder().role("user").parts(parts).build();
+        RunConfig runConfig = RunConfig.builder().setStreamingMode(streamingMode).build();
 
-        return runner.runAsync(userId, sessionId, content);
+        return runner.runAsync(userId, sessionId, content, runConfig);
     }
 
     /**
@@ -218,10 +235,33 @@ public class ChatService implements IChatService {
      */
     @Override
     public List<String> handleMessage(ChatCommandEntity chatCommandEntity) {
-        Flowable<Event> eventFlowable = handleMessageStream(chatCommandEntity);
+        // 同步接口走非流式模式：只拿一条完整响应，避免把流式增量分片与最终聚合重复拼接
+        Flowable<Event> eventFlowable = executeMessage(chatCommandEntity, StreamingMode.NONE);
         if (Objects.isNull(eventFlowable)) return Collections.emptyList();
         List<String> outputs = new ArrayList<>();
-        eventFlowable.blockingForEach(event -> outputs.add(event.stringifyContent()));
+        eventFlowable.blockingForEach(event -> {
+            // 只取正式回答文本：跳过 thought 思考过程以及 Function Call/Response 调试文本
+            String text = extractAnswerText(event);
+            if (StringUtils.isNotBlank(text)) {
+                outputs.add(text);
+            }
+        });
         return outputs;
+    }
+
+    /**
+     * 提取事件里的正式回答文本（排除 thought 思考片段、工具调用与工具响应）。
+     */
+    private static String extractAnswerText(Event event) {
+        if (event == null || event.content().isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Part part : event.content().get().parts().orElse(Collections.emptyList())) {
+            if (part.text().isPresent() && !part.thought().orElse(false)) {
+                sb.append(part.text().get());
+            }
+        }
+        return sb.toString();
     }
 }
