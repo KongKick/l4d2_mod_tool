@@ -18,7 +18,7 @@ ai:
               completions-path: v1/chat/completions
               embeddings-path: v1/embeddings
             chat-model:
-              model: your-model-name
+              model: deepseek-v4.1-flash
               tool-mcp-list:
                 - local:
                     name: dataDirMcpService

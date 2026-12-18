@@ -4,7 +4,7 @@ package net.kick.bis.domain.agent.service.armory.mcp.server.configMcpService;
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IConfigStore（软件配置读写）包装成 AI 可调用的 @Tool 方法，
  *      让助手能查询/修改游戏目录、启动程序与常规设置。
- * 注册：由 AgentLocalToolConfig 的 agentLocalToolsProvider 统一扫描注册。
+ * 挂载：only-one-agent.yaml 的 chat-model.tool-mcp-list 中按 Bean 名 configMcpService 配置。
  * 安全：翻译 API Key 明文不出现在返回值里，也不允许通过工具修改。
  */
 
