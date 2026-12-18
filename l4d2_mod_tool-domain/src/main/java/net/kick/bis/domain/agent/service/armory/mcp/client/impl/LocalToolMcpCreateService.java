@@ -18,6 +18,7 @@ import net.kick.bis.wrench.structure.link.multiple.DynamicContext;
 import net.kick.bis.wrench.structure.link.multiple.handler.ILogicHandler;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
@@ -48,8 +49,7 @@ public class LocalToolMcpCreateService implements ToolMcpCreateService, ILogicHa
     @Override
     public List<ToolCallback> buildToolCallback(AiAgentConfigTableVO.Module.ChatModel.ToolMcp toolMcp) {
         AiAgentConfigTableVO.Module.ChatModel.ToolMcp.LocalParameters local = toolMcp.getLocal();
-
-        ToolCallbackProvider localToolCallbackProvider = (ToolCallbackProvider) SpringUtil.getBean(local.getName());
+        ToolCallbackProvider localToolCallbackProvider = MethodToolCallbackProvider.builder().toolObjects(SpringUtil.getBean(local.getName())).build();
         log.info("本地mcp工具初始化完成{}",local.getName());
         return Lists.newArrayList(localToolCallbackProvider.getToolCallbacks());
     }
