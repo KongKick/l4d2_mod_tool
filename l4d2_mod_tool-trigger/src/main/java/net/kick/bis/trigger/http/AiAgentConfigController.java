@@ -5,13 +5,16 @@ package net.kick.bis.trigger.http;
  * 所属层：trigger / 接口层，实现 api 模块的 IAiAgentConfigApi 契约。
  * 关键依赖：domain 的 IAiAgentConfigService、AiAgentOptionsService，本模块的 AiAgentConfigDtoConverter。
  * 数据流：请求 DTO → 转换为领域配置 → IAiAgentConfigService → ai_agent_config 表 + AgentRuntimeRegistry → 脱敏 DTO。
- * 注意：接口永不返回 apiKey 明文；异常由 GlobalExceptionHandler 统一转为 Response。
+ * 注意：配置详情与保存接口永不返回 apiKey 明文；导入解析接口会单独返回导入文件里的密钥字段供前端表单回填，不写日志。
  */
 
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.api.IAiAgentConfigApi;
 import net.kick.bis.api.dto.AiAgentConfigCustomRequestDTO;
 import net.kick.bis.api.dto.AiAgentConfigDetailDTO;
+import net.kick.bis.api.dto.AiAgentConfigExportRequestDTO;
+import net.kick.bis.api.dto.AiAgentConfigImportDTO;
+import net.kick.bis.api.dto.AiAgentConfigImportRequestDTO;
 import net.kick.bis.api.dto.AiAgentConfigOptionsDTO;
 import net.kick.bis.api.dto.AiAgentConfigRenameRequestDTO;
 import net.kick.bis.api.dto.AiAgentConfigSaveRequestDTO;
@@ -25,6 +28,8 @@ import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
 import net.kick.bis.domain.agent.service.IAiAgentConfigService;
 import net.kick.bis.domain.agent.service.config.AiAgentOptionsService;
 import net.kick.bis.trigger.http.converter.AiAgentConfigDtoConverter;
+import net.kick.bis.trigger.http.support.AiAgentConfigExporter;
+import net.kick.bis.trigger.http.support.AiAgentConfigImporter;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,6 +38,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -54,6 +60,12 @@ public class AiAgentConfigController implements IAiAgentConfigApi {
 
     @Autowired
     private AiAgentConfigDtoConverter dtoConverter;
+
+    @Autowired
+    private AiAgentConfigExporter configExporter;
+
+    @Autowired
+    private AiAgentConfigImporter configImporter;
 
     @Override
     @GetMapping("/configs")
@@ -151,6 +163,50 @@ public class AiAgentConfigController implements IAiAgentConfigApi {
                 .build();
         AiAgentConfigRecord updated = aiAgentConfigService.updateCustomConfig(agentId, update);
         return Response.success(dtoConverter.toDetail(updated, aiAgentConfigService.getRuntime(agentId), sourceOf(agentId)));
+    }
+
+    @Override
+    @GetMapping("/configs/{agentId}/export")
+    public Response<String> exportConfig(@PathVariable("agentId") String agentId,
+                                         @RequestParam(value = "format", required = false) String format) {
+        return Response.success(configExporter.export(requireSavedConfig(agentId), format));
+    }
+
+    @Override
+    @PostMapping("/configs/{agentId}/export/file")
+    public Response<String> exportConfigFile(@PathVariable("agentId") String agentId,
+                                             @RequestBody AiAgentConfigExportRequestDTO requestDTO) {
+        if (requestDTO == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return Response.success(configExporter.writeFile(
+                requireSavedConfig(agentId), requestDTO.getPath(), requestDTO.getFormat()));
+    }
+
+    @Override
+    @PostMapping("/configs/import")
+    public Response<AiAgentConfigImportDTO> importConfigText(@RequestBody AiAgentConfigImportRequestDTO requestDTO) {
+        if (requestDTO == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return Response.success(configImporter.parseText(requestDTO.getText(), requestDTO.getFormat()));
+    }
+
+    @Override
+    @PostMapping("/configs/import/file")
+    public Response<AiAgentConfigImportDTO> importConfigFile(@RequestBody AiAgentConfigImportRequestDTO requestDTO) {
+        if (requestDTO == null) {
+            throw new IllegalArgumentException("请求体不能为空");
+        }
+        return Response.success(configImporter.parseFile(requestDTO.getPath(), requestDTO.getFormat()));
+    }
+
+    private AiAgentConfigTableVO requireSavedConfig(String agentId) {
+        AiAgentConfigRecord record = aiAgentConfigService.getConfig(agentId);
+        if (record == null || record.getConfig() == null) {
+            throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+        }
+        return record.getConfig();
     }
 
     /** 配置来源：YAML 配置基础结构只读（模型接入、MCP、技能、展示名称与启用状态可自定义），CUSTOM 可完整编辑 */

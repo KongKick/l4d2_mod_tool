@@ -57,6 +57,19 @@ public class WorkshopImageService implements IWorkshopImageService {
     private static final long MAX_IMAGE_BYTES = 12L * 1024 * 1024;
 
     /**
+     * 动图 GIF 封面的单独上限。
+     *
+     * <p>部分作者把多帧 GIF 直接当封面：512×512 约 16MB、1080×1080 约 24MB，原图就超过
+     * {@link #MAX_IMAGE_BYTES}；而 Steam CDN 的 imw/imh 缩放对 GIF 基本无效——要么缩小后
+     * 仍远超上限，要么处理卡住不返回。因此文件头确认为 GIF 时放宽到 32MB，
+     * 其余格式仍按 12MB 限制。
+     */
+    private static final long MAX_GIF_BYTES = 32L * 1024 * 1024;
+
+    /** GIF 文件头探测字节数："GIF87a" / "GIF89a" */
+    private static final int GIF_HEADER_PROBE_BYTES = 6;
+
+    /**
      * 详情预览图请求的 CDN 缩放参数。
      *
      * <p>部分作者上传 7200×7200 PNG 作为封面，原图可达 20MB+，直接下载会触发
@@ -139,8 +152,8 @@ public class WorkshopImageService implements IWorkshopImageService {
             try {
                 // 一律先取原图：GIF 动图经 CDN 缩放后可能反而膨胀甚至超时，只有原图超限才尝试缩放图
                 return loadZhrDirect(url, maxBytes);
-            } catch (AppException e) {
-                if (hasResized && isTooLarge(e, maxBytes)) {
+            } catch (ImageTooLargeException e) {
+                if (hasResized && !e.isGif()) {
                     log.warn("ZHR 原始预览图超过大小上限，改用 CDN 缩放图: {}", url);
                     return loadZhrDirect(resizedUrl, maxBytes);
                 }
@@ -149,8 +162,9 @@ public class WorkshopImageService implements IWorkshopImageService {
         }
         try {
             return loadSteamUrl(url, maxBytes, url);
-        } catch (AppException e) {
-            if (hasResized && isTooLarge(e, maxBytes)) {
+        } catch (ImageTooLargeException e) {
+            // GIF 已按动图上限放宽仍超限时，CDN 缩放同样缩不小，直接报错避免再等一次超时
+            if (hasResized && !e.isGif()) {
                 log.warn("Steam 原始预览图超过大小上限，改用 CDN 缩放图: {}", url);
                 return loadSteamUrl(resizedUrl, maxBytes, url);
             }
@@ -189,17 +203,12 @@ public class WorkshopImageService implements IWorkshopImageService {
         }
     }
 
-    /** 判断异常是否为图片超过本次大小上限 */
-    private boolean isTooLarge(AppException e, long maxBytes) {
-        return tooLarge(maxBytes).getMessage().equals(e.getMessage());
-    }
-
     /**
      * 按指定 IP（可为空）读取一次 Steam 图片。
      *
      * @param requestUrl  实际请求地址；可能已追加 CDN 缩放参数
      * @param preferredIp 优选 IP；null 表示系统 DNS 直连
-     * @param maxBytes    本次允许的最大图片字节数
+     * @param maxBytes    本次允许的最大图片字节数（GIF 动图会按 {@link #MAX_GIF_BYTES} 放宽）
      * @param originalUrl 原始地址，仅用于日志
      * @return 图片二进制与类型
      * @throws IOException 网络读取失败
@@ -211,8 +220,10 @@ public class WorkshopImageService implements IWorkshopImageService {
                 throw new AppException(ResponseCode.IO_ERROR,
                         "图片加载失败：Steam 返回 HTTP " + response.statusCode());
             }
-            if (response.contentLength() > maxBytes) {
-                throw tooLarge(maxBytes);
+            if (response.contentLength() > gifLimit(maxBytes)) {
+                // 体积大到连动图放宽上限也装不下：先嗅探文件头区分 GIF / 普通图片，再决定错误类型
+                throw tooLargeByHeader(response.body(), response.contentLength(), maxBytes,
+                        response.contentType());
             }
             byte[] data = readLimited(response.body(), maxBytes);
             return toWorkshopImage(originalUrl, data, response.contentType());
@@ -244,11 +255,11 @@ public class WorkshopImageService implements IWorkshopImageService {
                             "图片加载失败：ZHR 返回 HTTP " + response.statusCode());
                 }
                 long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(0);
-                if (contentLength > maxBytes) {
-                    throw tooLarge(maxBytes);
+                String contentType = response.headers().firstValue("Content-Type").orElse(null);
+                if (contentLength > gifLimit(maxBytes)) {
+                    throw tooLargeByHeader(body, contentLength, maxBytes, contentType);
                 }
                 byte[] data = readLimited(body, maxBytes);
-                String contentType = response.headers().firstValue("Content-Type").orElse(null);
                 return toWorkshopImage(url, data, contentType);
             }
         } catch (InterruptedException e) {
@@ -406,9 +417,7 @@ public class WorkshopImageService implements IWorkshopImageService {
                 && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A) {
             return "image/png";
         }
-        if (data.length >= 6
-                && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8'
-                && (data[4] == '7' || data[4] == '9') && data[5] == 'a') {
+        if (isGifHeader(data)) {
             return "image/gif";
         }
         if (data.length >= 12
@@ -446,26 +455,86 @@ public class WorkshopImageService implements IWorkshopImageService {
         return null;
     }
 
-    /** 读取响应体并做硬上限保护；超过上限立即中止 */
+    /**
+     * 读取响应体并做硬上限保护；超过上限立即中止。
+     *
+     * <p>先探测前 6 个字节的文件头：GIF 动图封面放宽到 {@link #MAX_GIF_BYTES}，
+     * 其余格式仍按 maxBytes 限制。
+     *
+     * @param input    响应流
+     * @param maxBytes 普通图片允许的最大字节数
+     * @return 完整图片字节
+     * @throws IOException 读取失败或超过上限
+     */
     private byte[] readLimited(InputStream input, long maxBytes) throws IOException {
+        byte[] head = input.readNBytes(GIF_HEADER_PROBE_BYTES);
+        boolean gif = isGifHeader(head);
+        long limit = gif ? gifLimit(maxBytes) : maxBytes;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
+        output.write(head, 0, head.length);
+        long total = head.length;
         byte[] buffer = new byte[16 * 1024];
-        long total = 0;
         int read;
         while ((read = input.read(buffer)) != -1) {
             total += read;
-            if (total > maxBytes) {
-                throw tooLarge(maxBytes);
+            if (total > limit) {
+                throw tooLarge(limit, gif);
             }
             output.write(buffer, 0, read);
         }
         return output.toByteArray();
     }
 
+    /**
+     * 响应头 Content-Length 已超过硬上限时的快速拒绝：先嗅探前几个字节确认是否 GIF，
+     * 再决定按动图上限还是普通上限报错（原始 GIF 的 Content-Type 常为 octet-stream）。
+     * 调用方会立即抛错，因此嗅探消费掉的 6 个字节无需回填。
+     */
+    private ImageTooLargeException tooLargeByHeader(InputStream body, long contentLength, long maxBytes,
+                                                    String contentType) throws IOException {
+        byte[] head = body.readNBytes(GIF_HEADER_PROBE_BYTES);
+        boolean gif = isGifHeader(head) || isGifContentType(contentType);
+        return gif ? tooLarge(gifLimit(maxBytes), true) : tooLarge(maxBytes, false);
+    }
+
+    /** GIF 实际允许的最大字节数：普通代理入口 12MB 放宽到 32MB，封面缓存入口保持更大的 64MB */
+    private long gifLimit(long maxBytes) {
+        return Math.max(maxBytes, MAX_GIF_BYTES);
+    }
+
+    /** 按文件头判断是否为 GIF（GIF87a / GIF89a） */
+    private boolean isGifHeader(byte[] data) {
+        return data.length >= GIF_HEADER_PROBE_BYTES
+                && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8'
+                && (data[4] == '7' || data[4] == '9') && data[5] == 'a';
+    }
+
+    /** 按 Content-Type 粗判是否为 GIF：仅用于响应头超过硬上限时决定是否值得回退缩放图 */
+    private boolean isGifContentType(String contentType) {
+        return contentType != null && contentType.toLowerCase(Locale.ROOT).contains("gif");
+    }
+
     /** 统一的图片超限异常文案；缓存入口允许更大，提示按实际上限生成 */
-    private AppException tooLarge(long maxBytes) {
-        return new AppException(ResponseCode.IO_ERROR,
-                "图片超过 " + (maxBytes / 1024 / 1024) + "MB，已拒绝加载");
+    private ImageTooLargeException tooLarge(long maxBytes, boolean gif) {
+        return new ImageTooLargeException(
+                "图片超过 " + (maxBytes / 1024 / 1024) + "MB，已拒绝加载", gif);
+    }
+
+    /** 图片超过体积上限；gif 标记告诉调用方“改用 CDN 缩放图”对动图无效 */
+    private static final class ImageTooLargeException extends AppException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final boolean gif;
+
+        private ImageTooLargeException(String message, boolean gif) {
+            super(ResponseCode.IO_ERROR, message);
+            this.gif = gif;
+        }
+
+        private boolean isGif() {
+            return gif;
+        }
     }
 
     private boolean isZhrImageHost(String host) {

@@ -2,6 +2,9 @@ package net.kick.bis.api;
 
 import net.kick.bis.api.dto.AiAgentConfigCustomRequestDTO;
 import net.kick.bis.api.dto.AiAgentConfigDetailDTO;
+import net.kick.bis.api.dto.AiAgentConfigExportRequestDTO;
+import net.kick.bis.api.dto.AiAgentConfigImportDTO;
+import net.kick.bis.api.dto.AiAgentConfigImportRequestDTO;
 import net.kick.bis.api.dto.AiAgentConfigOptionsDTO;
 import net.kick.bis.api.dto.AiAgentConfigRenameRequestDTO;
 import net.kick.bis.api.dto.AiAgentConfigSaveRequestDTO;
@@ -74,6 +77,40 @@ public interface IAiAgentConfigApi {
      * @return 更新后的配置详情
      */
     Response<AiAgentConfigDetailDTO> saveCustomConfig(String agentId, AiAgentConfigCustomRequestDTO requestDTO);
+
+    /**
+     * 导出智能体配置文本。
+     *
+     * @param agentId 智能体 ID
+     * @param format 导出格式：json / yaml / draw
+     * @return 导出文本（JSON 与 YAML 包含真实密钥，draw 为拓扑画布 JSON）
+     */
+    Response<String> exportConfig(String agentId, String format);
+
+    /**
+     * 把智能体配置导出到本地文件。
+     *
+     * @param agentId 智能体 ID
+     * @param requestDTO 含目标路径与导出格式
+     * @return 写入后的文件绝对路径
+     */
+    Response<String> exportConfigFile(String agentId, AiAgentConfigExportRequestDTO requestDTO);
+
+    /**
+     * 解析导入的智能体配置文本（复制导入 / 浏览器文件读取后使用）。
+     *
+     * @param requestDTO 含 text 与 format（auto / json / yaml / draw）
+     * @return 解析结果
+     */
+    Response<AiAgentConfigImportDTO> importConfigText(AiAgentConfigImportRequestDTO requestDTO);
+
+    /**
+     * 读取并解析本地导入文件。
+     *
+     * @param requestDTO 含 path 与 format（auto / json / yaml / draw）
+     * @return 解析结果
+     */
+    Response<AiAgentConfigImportDTO> importConfigFile(AiAgentConfigImportRequestDTO requestDTO);
 
     /**
      * 查询前端可选的本地 MCP 服务与插件列表。
