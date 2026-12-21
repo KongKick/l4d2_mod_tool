@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.configMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IConfigStore（软件配置读写）包装成 AI 可调用的 @Tool 方法，
@@ -27,6 +29,7 @@ import java.nio.file.Path;
  * 软件配置类本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "软件配置", summary = "查询与修改游戏目录、启动程序、网络代理及工坊加速等设置")
 @Service
 @RequiredArgsConstructor
 public class ConfigMcpService {

@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.problemScanMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IProblemScanService（问题 Mod 二分查找会话 + 启动游戏）包装成 AI 可调用的 @Tool 方法。
@@ -28,6 +30,7 @@ import java.util.Locale;
  * 问题 Mod 二分查找本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "问题排查", summary = "通过二分扫描定位导致异常的 Mod")
 @Service
 @RequiredArgsConstructor
 public class ProblemScanMcpService {

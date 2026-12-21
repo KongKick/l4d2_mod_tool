@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.workshopTranslationMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IWorkshopTranslationService（按软件配置翻译工坊标题/描述）包装成 AI 可调用的 @Tool 方法。
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
  * 工坊翻译本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "工坊翻译", summary = "翻译创意工坊中的 Mod 文本")
 @Service
 @RequiredArgsConstructor
 public class WorkshopTranslationMcpService {

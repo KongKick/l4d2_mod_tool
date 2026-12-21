@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.maintenanceMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IMaintenanceService（数据清理：扫描残留、按类别清理）包装成 AI 可调用的 @Tool 方法。
@@ -29,6 +31,7 @@ import java.util.Set;
  * 数据清理类本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "维护清理", summary = "扫描并清理应用残留文件")
 @Service
 @RequiredArgsConstructor
 public class MaintenanceMcpService {

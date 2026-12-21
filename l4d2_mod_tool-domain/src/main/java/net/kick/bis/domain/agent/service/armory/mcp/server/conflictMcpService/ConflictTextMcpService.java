@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.conflictMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IConflictTextService（冲突文件文本预览与保存）包装成 AI 可调用的 @Tool 方法。
@@ -27,6 +29,7 @@ import java.nio.file.Path;
  * 冲突文件文本预览与保存本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "冲突文本", summary = "读取并保存冲突文件中的文本内容")
 @Service
 @RequiredArgsConstructor
 public class ConflictTextMcpService {

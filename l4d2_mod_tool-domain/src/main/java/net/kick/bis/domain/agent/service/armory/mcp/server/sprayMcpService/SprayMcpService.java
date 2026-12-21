@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.sprayMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 ISprayService（图片 → 居中裁剪方形 → VTF/VMT）的导出与安装包装成 AI 可调用的 @Tool 方法。
@@ -28,6 +30,7 @@ import java.io.IOException;
  * 喷漆制作本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "喷漆制作", summary = "导出喷漆文件或安装喷漆到 addons 目录")
 @Service
 @RequiredArgsConstructor
 public class SprayMcpService {

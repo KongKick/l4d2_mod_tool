@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.snapshotMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 ISnapshotService（快照列表、创建、改名、详情、恢复计划与恢复执行）包装成 AI 可调用的 @Tool 方法。
@@ -35,6 +37,7 @@ import java.util.Locale;
  * Mod 快照本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "Mod 快照", summary = "创建、管理、查看并恢复 Mod 快照")
 @Service
 @RequiredArgsConstructor
 public class SnapshotMcpService {

@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.workshopMetaMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：只读暴露 IWorkshopMetaService 的 .meta 读取与开关/更新判断能力，用于排查工坊 Mod 元信息。
@@ -26,6 +28,7 @@ import java.nio.file.Paths;
  * 工坊 .meta 诊断本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "工坊元数据", summary = "读取并诊断工坊 .meta 元数据")
 @Service
 @RequiredArgsConstructor
 public class WorkshopMetaMcpService {

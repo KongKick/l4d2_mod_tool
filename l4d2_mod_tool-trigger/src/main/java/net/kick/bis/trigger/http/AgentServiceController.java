@@ -16,7 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.api.IAgentService;
 import net.kick.bis.api.dto.*;
 import net.kick.bis.api.response.Response;
-import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
 import net.kick.bis.domain.agent.service.IChatService;
 import net.kick.bis.trigger.http.converter.AgentServiceDtoConverter;
 import net.kick.bis.types.common.Constants;
@@ -66,12 +66,13 @@ public class AgentServiceController implements IAgentService {
     @GetMapping("/queryAiAgentConfigList")
     public Response<List<AiAgentConfigResponseDTO>> queryAiAgentConfigList() {
         try{
-            List<AiAgentConfigTableVO.Agent> agents = chatService.queryAiAgentConfigList();
+            List<AiAgentRuntime> agents = chatService.queryAiAgentConfigList();
             if (CollectionUtils.isNullOrEmpty(agents)){
                 return Response.empty();
             }
             List<AiAgentConfigResponseDTO> list = agents.stream().filter(Objects::nonNull)
                     .map(dtoConverter::toAgentConfigDTO)
+                    .filter(Objects::nonNull)
                     .toList();
             return Response.success(list);
         }catch (AppException e){

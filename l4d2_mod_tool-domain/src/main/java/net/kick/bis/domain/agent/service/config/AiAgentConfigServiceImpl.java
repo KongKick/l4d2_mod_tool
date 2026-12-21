@@ -1,0 +1,767 @@
+package net.kick.bis.domain.agent.service.config;
+
+/*
+ * 文件职责：智能体配置管理实现——配置校验、密钥合并、装配、落库与运行态原子替换。
+ * 所属领域：agent。
+ * 关键依赖：IAiAgentConfigRepository、AiAgentConfigValidator、IArmoryService、AgentRuntimeRegistry。
+ * 被谁调用：AiAgentConfigController、AiAgentAutoConfig。
+ * 数据来源/去向：ai_agent_config 表 ↔ 本服务 ↔ 运行态注册表（内存）。
+ * 结构说明：按 agentId 串行保存/应用；只有装配成功后才落库并替换运行态，失败时旧配置与旧运行实例保持不变。
+ */
+
+import lombok.extern.slf4j.Slf4j;
+import net.kick.bis.domain.agent.adapter.repository.IAiAgentConfigRepository;
+import net.kick.bis.domain.agent.model.valobj.AiAgentConfigCustomUpdate;
+import net.kick.bis.domain.agent.model.valobj.AiAgentConfigRecord;
+import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.service.IAiAgentConfigService;
+import net.kick.bis.domain.agent.service.IArmoryService;
+import net.kick.bis.domain.agent.service.runtime.AgentRuntimeRegistry;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Pattern;
+
+/**
+ * 智能体配置管理实现。
+ */
+@Slf4j
+@Service
+public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
+
+    private static final Pattern AGENT_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    private static final int MAX_ERROR_LENGTH = 500;
+
+    @Autowired
+    private IAiAgentConfigRepository configRepository;
+
+    @Autowired
+    private AiAgentConfigValidator configValidator;
+
+    @Autowired
+    private IArmoryService armoryService;
+
+    @Autowired
+    private AgentRuntimeRegistry runtimeRegistry;
+
+    /** 每个 agentId 一把锁：保存/应用串行，避免两个请求同时装配同一智能体 */
+    private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
+
+    /** YAML 文件中声明的智能体 ID 集合：基础配置只读，但展示名称、启用状态、MCP 与技能可自定义 */
+    private final Set<String> yamlAgentIds = ConcurrentHashMap.newKeySet();
+
+    @Override
+    public void bootstrap(Map<String, AiAgentConfigTableVO> seedTables) {
+        rememberYamlAgentIds(seedTables);
+        try {
+            if (seedTables != null && !seedTables.isEmpty()) {
+                int changed = syncYamlSeeds(seedTables);
+                if (changed > 0) {
+                    log.info("已从 YAML 同步 {} 条智能体配置（保留前端改过的展示名称、启用状态、模型接入、MCP 与技能）", changed);
+                }
+            }
+        } catch (Exception e) {
+            log.error("同步 AI 智能体 YAML 配置失败：{}", describeError(e));
+        }
+        applyAllOnStartup();
+    }
+
+    @Override
+    public List<AiAgentConfigRecord> listConfigs() {
+        return configRepository.findAll();
+    }
+
+    @Override
+    public AiAgentConfigRecord getConfig(String agentId) {
+        return configRepository.findByAgentId(agentId);
+    }
+
+    @Override
+    public AiAgentRuntime getRuntime(String agentId) {
+        return runtimeRegistry.get(agentId);
+    }
+
+    @Override
+    public boolean isYamlConfigured(String agentId) {
+        return agentId != null && yamlAgentIds.contains(agentId.trim());
+    }
+
+    /** 记录 YAML 中声明的智能体 ID（配置表为空时会导入种子，非空时仍视为 YAML 来源、只读） */
+    private void rememberYamlAgentIds(Map<String, AiAgentConfigTableVO> seedTables) {
+        yamlAgentIds.clear();
+        if (seedTables == null || seedTables.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, AiAgentConfigTableVO> entry : seedTables.entrySet()) {
+            AiAgentConfigTableVO config = entry.getValue();
+            String agentId = config != null && config.getAgent() != null && StringUtils.isNotBlank(config.getAgent().getAgentId())
+                    ? config.getAgent().getAgentId() : entry.getKey();
+            if (StringUtils.isNotBlank(agentId)) {
+                yamlAgentIds.add(agentId.trim());
+            }
+        }
+    }
+
+    @Override
+    public AiAgentConfigRecord saveAndApply(String agentId, AiAgentConfigTableVO submittedConfig,
+                                            String newApiKey, Boolean clearApiKey, Integer expectedRevision) {
+        validateAgentId(agentId);
+        if (isYamlConfigured(agentId)) {
+            throw new IllegalArgumentException("该智能体由 YAML 文件配置，除展示名称、启用状态、模型接入、MCP 与技能外，其余配置只读");
+        }
+        if (submittedConfig == null) {
+            throw new IllegalArgumentException("配置不能为空");
+        }
+        if (submittedConfig.getAgent() == null) {
+            throw new IllegalArgumentException("缺少智能体基础信息");
+        }
+        AiAgentConfigTableVO.Module submittedModule = submittedConfig.getModule();
+        if (submittedModule != null && submittedModule.getChatModel() != null) {
+            normalizeAndValidateCustomSkills(submittedModule.getChatModel().getSkillList());
+        }
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord existing = configRepository.findByAgentId(agentId);
+            int currentRevision = existing == null || existing.getRevision() == null ? 0 : existing.getRevision();
+            if (expectedRevision != null && expectedRevision != currentRevision) {
+                throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
+                        + "），请刷新后重试");
+            }
+
+            // 统一以路径中的 agentId 为准，避免请求体与 URL 不一致
+            submittedConfig.getAgent().setAgentId(agentId);
+            if (submittedConfig.getIsEnabled() == null) {
+                submittedConfig.setIsEnabled(Boolean.TRUE);
+            }
+            if (StringUtils.isBlank(submittedConfig.getAppName())) {
+                submittedConfig.setAppName("agent-" + agentId);
+            }
+            if (submittedConfig.getModule() == null) {
+                throw new IllegalArgumentException("缺少模块配置");
+            }
+            AiAgentConfigTableVO.Module.AiApi aiApi = submittedConfig.getModule().getAiApi();
+            if (aiApi == null) {
+                throw new IllegalArgumentException("缺少模型接口配置");
+            }
+
+            String existingKey = existing == null ? null : extractApiKey(existing.getConfig());
+            String effectiveKey;
+            if (Boolean.TRUE.equals(clearApiKey)) {
+                effectiveKey = null;
+            } else if (StringUtils.isNotBlank(newApiKey)) {
+                effectiveKey = newApiKey.trim();
+            } else {
+                effectiveKey = existingKey;
+            }
+            aiApi.setApiKey(effectiveKey);
+
+            configValidator.validate(submittedConfig, effectiveKey);
+
+            int nextRevision = currentRevision + 1;
+            boolean enabled = Boolean.TRUE.equals(submittedConfig.getIsEnabled());
+            AiAgentRegisterVO assembled = null;
+            if (enabled) {
+                try {
+                    assembled = armoryService.assembleAgent(submittedConfig);
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("配置装配失败：" + describeError(e));
+                }
+            }
+
+            AiAgentConfigRecord record = AiAgentConfigRecord.builder()
+                    .config(submittedConfig)
+                    .revision(nextRevision)
+                    .build();
+            // 装配成功后才落库：校验或装配失败时数据库保持原配置
+            configRepository.upsert(record);
+
+            if (enabled && assembled != null) {
+                runtimeRegistry.put(AiAgentRuntime.ready(assembled, nextRevision));
+                log.info("智能体配置已保存并应用：agentId={}, revision={}, model={}",
+                        agentId, nextRevision, submittedConfig.getModule().getChatModel() == null
+                                ? null : submittedConfig.getModule().getChatModel().getModel());
+            } else {
+                runtimeRegistry.remove(agentId);
+                log.info("智能体配置已保存并禁用：agentId={}, revision={}", agentId, nextRevision);
+            }
+            return record;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public AiAgentConfigRecord applySaved(String agentId) {
+        validateAgentId(agentId);
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord record = configRepository.findByAgentId(agentId);
+            if (record == null || record.getConfig() == null) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            int revision = record.getRevision() == null ? 1 : record.getRevision();
+            AiAgentConfigTableVO config = record.getConfig();
+            if (!Boolean.TRUE.equals(config.getIsEnabled())) {
+                runtimeRegistry.remove(agentId);
+                return record;
+            }
+            String apiKey = extractApiKey(config);
+            try {
+                configValidator.validate(config, apiKey);
+                AiAgentRegisterVO register = armoryService.assembleAgent(config);
+                runtimeRegistry.put(AiAgentRuntime.ready(register, revision));
+                log.info("智能体配置重新应用成功：agentId={}, revision={}", agentId, revision);
+            } catch (Exception e) {
+                String error = describeError(e);
+                // 已有可用运行实例时保留旧实例，避免一次应用失败把正在使用的助手弄挂
+                if (runtimeRegistry.getReady(agentId) == null) {
+                    runtimeRegistry.put(AiAgentRuntime.failed(agentId, revision, error));
+                }
+                log.error("智能体配置应用失败：agentId={}, revision={}, error={}", agentId, revision, error);
+                throw new IllegalArgumentException("配置装配失败：" + error);
+            }
+            return record;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public AiAgentConfigRecord setEnabled(String agentId, Boolean enabled, Integer expectedRevision) {
+        validateAgentId(agentId);
+        if (enabled == null) {
+            throw new IllegalArgumentException("enabled 不能为空");
+        }
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord record = configRepository.findByAgentId(agentId);
+            if (record == null || record.getConfig() == null) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
+            if (expectedRevision != null && expectedRevision != currentRevision) {
+                throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
+                        + "），请刷新后重试");
+            }
+            AiAgentConfigTableVO config = record.getConfig();
+            boolean currentEnabled = Boolean.TRUE.equals(config.getIsEnabled());
+            if (currentEnabled == enabled) {
+                return record;
+            }
+            config.setIsEnabled(enabled);
+            record.setEnabledOverridden(true);
+
+            AiAgentRegisterVO assembled = null;
+            if (enabled) {
+                String apiKey = extractApiKey(config);
+                try {
+                    configValidator.validate(config, apiKey);
+                    assembled = armoryService.assembleAgent(config);
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("配置装配失败：" + describeError(e));
+                }
+            }
+
+            int nextRevision = currentRevision + 1;
+            record.setRevision(nextRevision);
+            configRepository.upsert(record);
+            if (enabled && assembled != null) {
+                runtimeRegistry.put(AiAgentRuntime.ready(assembled, nextRevision));
+            } else {
+                runtimeRegistry.remove(agentId);
+            }
+            log.info("智能体启用状态已切换：agentId={}, enabled={}, revision={}", agentId, enabled, nextRevision);
+            return record;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public AiAgentConfigRecord rename(String agentId, String agentName, Integer expectedRevision) {
+        validateAgentId(agentId);
+        if (StringUtils.isBlank(agentName)) {
+            throw new IllegalArgumentException("智能体名称不能为空");
+        }
+        String nextName = agentName.trim();
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord record = configRepository.findByAgentId(agentId);
+            if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
+            if (expectedRevision != null && expectedRevision != currentRevision) {
+                throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
+                        + "），请刷新后重试");
+            }
+            AiAgentConfigTableVO.Agent agent = record.getConfig().getAgent();
+            if (nextName.equals(agent.getAgentName())) {
+                return record;
+            }
+            // agentId 始终沿用路径参数与已保存配置，不允许通过改名称接口变更
+            agent.setAgentId(agentId);
+            agent.setAgentName(nextName);
+            record.setNameOverridden(true);
+
+            int nextRevision = currentRevision + 1;
+            record.setRevision(nextRevision);
+            configRepository.upsert(record);
+
+            // 只替换运行登记对象中的名称，复用原 Runner 与会话映射，避免不必要的重新装配
+            AiAgentRuntime runtime = runtimeRegistry.get(agentId);
+            if (runtime != null && runtime.getRegister() != null) {
+                AiAgentRegisterVO oldRegister = runtime.getRegister();
+                AiAgentRegisterVO renamedRegister = AiAgentRegisterVO.builder()
+                        .appName(oldRegister.getAppName())
+                        .agentId(oldRegister.getAgentId())
+                        .agentName(nextName)
+                        .agentDesc(oldRegister.getAgentDesc())
+                        .runner(oldRegister.getRunner())
+                        .build();
+                runtimeRegistry.put(AiAgentRuntime.builder()
+                        .agentId(runtime.getAgentId())
+                        .revision(nextRevision)
+                        .register(renamedRegister)
+                        .status(runtime.getStatus())
+                        .error(runtime.getError())
+                        .loadedAt(runtime.getLoadedAt())
+                        .userSessions(runtime.getUserSessions())
+                        .build());
+            }
+            log.info("智能体名称已更新：agentId={}, revision={}", agentId, nextRevision);
+            return record;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public AiAgentConfigRecord updateCustomConfig(String agentId, AiAgentConfigCustomUpdate update) {
+        validateAgentId(agentId);
+        if (!isYamlConfigured(agentId)) {
+            throw new IllegalArgumentException("仅 YAML 配置的智能体支持保存自定义项");
+        }
+        if (update == null) {
+            throw new IllegalArgumentException("自定义项请求不能为空");
+        }
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord record = configRepository.findByAgentId(agentId);
+            if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
+            if (update.getExpectedRevision() != null && update.getExpectedRevision() != currentRevision) {
+                throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
+                        + "），请刷新后重试");
+            }
+            if (update.getSkillList() != null) {
+                normalizeAndValidateCustomSkills(update.getSkillList());
+            }
+            AiAgentConfigTableVO config = record.getConfig();
+            if (config.getModule() == null) {
+                config.setModule(new AiAgentConfigTableVO.Module());
+            }
+            AiAgentConfigTableVO.Module module = config.getModule();
+            AiAgentConfigTableVO.Module.AiApi aiApi = module.getAiApi();
+            if (aiApi == null) {
+                aiApi = new AiAgentConfigTableVO.Module.AiApi();
+                module.setAiApi(aiApi);
+            }
+            AiAgentConfigTableVO.Module.ChatModel chatModel = module.getChatModel();
+            if (chatModel == null) {
+                chatModel = new AiAgentConfigTableVO.Module.ChatModel();
+                module.setChatModel(chatModel);
+            }
+
+            boolean changed = false;
+            boolean nameOverridden = Boolean.TRUE.equals(record.getNameOverridden());
+            boolean mcpOverridden = Boolean.TRUE.equals(record.getMcpOverridden());
+            boolean skillOverridden = Boolean.TRUE.equals(record.getSkillOverridden());
+            boolean modelOverridden = Boolean.TRUE.equals(record.getModelOverridden());
+
+            if (StringUtils.isNotBlank(update.getAgentName())) {
+                String nextName = update.getAgentName().trim();
+                AiAgentConfigTableVO.Agent agent = config.getAgent();
+                if (!Objects.equals(nextName, agent.getAgentName())) {
+                    agent.setAgentId(agentId);
+                    agent.setAgentName(nextName);
+                    nameOverridden = true;
+                    changed = true;
+                }
+            }
+
+            // 模型接入：Base URL / API Key / Completions 路径 / Embeddings 路径 / 模型名称
+            if (update.getBaseUrl() != null && !Objects.equals(update.getBaseUrl(), aiApi.getBaseUrl())) {
+                aiApi.setBaseUrl(update.getBaseUrl());
+                modelOverridden = true;
+                changed = true;
+            }
+            if (update.getCompletionsPath() != null
+                    && !Objects.equals(update.getCompletionsPath(), aiApi.getCompletionsPath())) {
+                aiApi.setCompletionsPath(update.getCompletionsPath());
+                modelOverridden = true;
+                changed = true;
+            }
+            if (update.getEmbeddingsPath() != null
+                    && !Objects.equals(update.getEmbeddingsPath(), aiApi.getEmbeddingsPath())) {
+                aiApi.setEmbeddingsPath(update.getEmbeddingsPath());
+                modelOverridden = true;
+                changed = true;
+            }
+            if (update.getModel() != null && !Objects.equals(update.getModel(), chatModel.getModel())) {
+                chatModel.setModel(update.getModel());
+                modelOverridden = true;
+                changed = true;
+            }
+            if (Boolean.TRUE.equals(update.getClearApiKey())) {
+                if (aiApi.getApiKey() != null) {
+                    aiApi.setApiKey(null);
+                    modelOverridden = true;
+                    changed = true;
+                }
+            } else if (StringUtils.isNotBlank(update.getApiKey())) {
+                String nextKey = update.getApiKey().trim();
+                if (!Objects.equals(nextKey, aiApi.getApiKey())) {
+                    aiApi.setApiKey(nextKey);
+                    modelOverridden = true;
+                    changed = true;
+                }
+            }
+
+            if (update.getToolMcpList() != null
+                    && !sameListIgnoringEmpty(update.getToolMcpList(), chatModel.getToolMcpList())) {
+                chatModel.setToolMcpList(new ArrayList<>(update.getToolMcpList()));
+                mcpOverridden = true;
+                changed = true;
+            }
+            if (update.getSkillList() != null
+                    && !sameListIgnoringEmpty(update.getSkillList(), chatModel.getSkillList())) {
+                chatModel.setSkillList(new ArrayList<>(update.getSkillList()));
+                skillOverridden = true;
+                changed = true;
+            }
+            if (!changed) {
+                return record;
+            }
+
+            String apiKey = extractApiKey(config);
+            configValidator.validate(config, apiKey);
+            boolean enabled = Boolean.TRUE.equals(config.getIsEnabled());
+            AiAgentRegisterVO assembled = null;
+            if (enabled) {
+                try {
+                    assembled = armoryService.assembleAgent(config);
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("配置装配失败：" + describeError(e));
+                }
+            }
+
+            int nextRevision = currentRevision + 1;
+            record.setRevision(nextRevision);
+            record.setNameOverridden(nameOverridden);
+            record.setMcpOverridden(mcpOverridden);
+            record.setSkillOverridden(skillOverridden);
+            record.setModelOverridden(modelOverridden);
+            configRepository.upsert(record);
+            if (enabled && assembled != null) {
+                runtimeRegistry.put(AiAgentRuntime.ready(assembled, nextRevision));
+            } else {
+                runtimeRegistry.remove(agentId);
+            }
+            log.info("YAML 智能体自定义项已更新：agentId={}, revision={}, modelOverridden={}, mcpOverridden={}, skillOverridden={}",
+                    agentId, nextRevision, modelOverridden, mcpOverridden, skillOverridden);
+            return record;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** 启动时逐个应用数据库配置：单个失败只记录 FAILED 运行态，不向上抛出 */
+    private void applyAllOnStartup() {
+        List<AiAgentConfigRecord> records;
+        try {
+            records = configRepository.findAll();
+        } catch (Exception e) {
+            log.error("读取 AI 智能体配置失败，跳过启动装配：{}", describeError(e));
+            return;
+        }
+        for (AiAgentConfigRecord record : records) {
+            if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
+                continue;
+            }
+            String agentId = record.getConfig().getAgent().getAgentId();
+            if (StringUtils.isBlank(agentId)) {
+                continue;
+            }
+            int revision = record.getRevision() == null ? 1 : record.getRevision();
+            ReentrantLock lock = lockFor(agentId);
+            lock.lock();
+            try {
+                AiAgentConfigTableVO config = record.getConfig();
+                if (!Boolean.TRUE.equals(config.getIsEnabled())) {
+                    runtimeRegistry.remove(agentId);
+                    continue;
+                }
+                configValidator.validate(config, extractApiKey(config));
+                AiAgentRegisterVO register = armoryService.assembleAgent(config);
+                runtimeRegistry.put(AiAgentRuntime.ready(register, revision));
+                log.info("启动装配智能体成功：agentId={}, revision={}", agentId, revision);
+            } catch (Exception e) {
+                String error = describeError(e);
+                runtimeRegistry.put(AiAgentRuntime.failed(agentId, revision, error));
+                log.error("启动装配智能体失败：agentId={}, revision={}, error={}", agentId, revision, error);
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
+
+    /**
+     * 启动时把 YAML 中的智能体配置同步到数据库：
+     * 首次出现则导入（revision=1）；已存在则用最新 YAML 覆盖配置内容（appName、描述、模型接入、提示词、工作流等），
+     * 但保留用户在前端修改过的展示名称、启用状态、模型接入、MCP 列表与技能列表。内容有变化时 revision+1，便于前端识别热更新。
+     */
+    private int syncYamlSeeds(Map<String, AiAgentConfigTableVO> seedTables) {
+        int changed = 0;
+        for (Map.Entry<String, AiAgentConfigTableVO> entry : seedTables.entrySet()) {
+            try {
+                AiAgentConfigTableVO config = entry.getValue();
+                if (config == null || config.getAgent() == null) {
+                    continue;
+                }
+                if (StringUtils.isBlank(config.getAgent().getAgentId())) {
+                    config.getAgent().setAgentId(entry.getKey());
+                }
+                String agentId = config.getAgent().getAgentId();
+                if (StringUtils.isBlank(agentId) || !AGENT_ID_PATTERN.matcher(agentId.trim()).matches()) {
+                    log.warn("YAML 配置 {} 的 agentId 非法，跳过同步", entry.getKey());
+                    continue;
+                }
+                agentId = agentId.trim();
+                config.getAgent().setAgentId(agentId);
+                if (config.getIsEnabled() == null) {
+                    config.setIsEnabled(Boolean.TRUE);
+                }
+
+                ReentrantLock lock = lockFor(agentId);
+                lock.lock();
+                try {
+                    AiAgentConfigRecord existing = configRepository.findByAgentId(agentId);
+                    if (existing == null) {
+                        configRepository.upsert(AiAgentConfigRecord.builder()
+                                .config(config)
+                                .revision(1)
+                                .nameOverridden(false)
+                                .enabledOverridden(false)
+                                .mcpOverridden(false)
+                                .skillOverridden(false)
+                                .modelOverridden(false)
+                                .build());
+                        log.info("AI 智能体 YAML 配置首次导入：agentId={}", agentId);
+                        changed++;
+                        continue;
+                    }
+
+                    boolean keepName = Boolean.TRUE.equals(existing.getNameOverridden());
+                    boolean keepEnabled = Boolean.TRUE.equals(existing.getEnabledOverridden());
+                    boolean keepMcp = Boolean.TRUE.equals(existing.getMcpOverridden());
+                    boolean keepSkill = Boolean.TRUE.equals(existing.getSkillOverridden());
+                    boolean keepModel = Boolean.TRUE.equals(existing.getModelOverridden());
+                    AiAgentConfigTableVO existingConfig = existing.getConfig();
+                    if (keepName && existingConfig != null && existingConfig.getAgent() != null
+                            && StringUtils.isNotBlank(existingConfig.getAgent().getAgentName())) {
+                        config.getAgent().setAgentName(existingConfig.getAgent().getAgentName());
+                    }
+                    if (keepEnabled && existingConfig != null && existingConfig.getIsEnabled() != null) {
+                        config.setIsEnabled(existingConfig.getIsEnabled());
+                    }
+                    if (keepMcp) {
+                        copyToolMcpOverride(existingConfig, config);
+                    }
+                    if (keepSkill) {
+                        copySkillOverride(existingConfig, config);
+                    }
+                    if (keepModel) {
+                        copyModelOverride(existingConfig, config);
+                    }
+                    if (Objects.equals(existingConfig, config)) {
+                        continue;
+                    }
+                    int nextRevision = (existing.getRevision() == null ? 1 : existing.getRevision()) + 1;
+                    configRepository.upsert(AiAgentConfigRecord.builder()
+                            .config(config)
+                            .revision(nextRevision)
+                            .nameOverridden(keepName)
+                            .enabledOverridden(keepEnabled)
+                            .mcpOverridden(keepMcp)
+                            .skillOverridden(keepSkill)
+                            .modelOverridden(keepModel)
+                            .build());
+                    log.info("YAML 智能体配置已同步更新：agentId={}, revision={}", agentId, nextRevision);
+                    changed++;
+                } finally {
+                    lock.unlock();
+                }
+            } catch (Exception e) {
+                log.warn("同步 YAML 智能体配置 {} 失败：{}", entry.getKey(), describeError(e));
+            }
+        }
+        return changed;
+    }
+
+    private void validateAgentId(String agentId) {
+        if (StringUtils.isBlank(agentId) || !AGENT_ID_PATTERN.matcher(agentId).matches()) {
+            throw new IllegalArgumentException("agentId 只能包含字母、数字、下划线或短横线，长度 1~64");
+        }
+    }
+
+    /** 自定义技能只允许 directory（本机目录）类型：空类型归一为 directory，其余类型（resource 等）直接拒绝 */
+    private void normalizeAndValidateCustomSkills(List<AiAgentConfigTableVO.Module.ChatModel.Skill> skillList) {
+        if (skillList == null) {
+            return;
+        }
+        for (int i = 0; i < skillList.size(); i++) {
+            AiAgentConfigTableVO.Module.ChatModel.Skill skill = skillList.get(i);
+            if (skill == null) {
+                continue;
+            }
+            String type = skill.getType();
+            if (StringUtils.isBlank(type)) {
+                skill.setType("directory");
+                continue;
+            }
+            if (!"directory".equalsIgnoreCase(type.trim())) {
+                throw new IllegalArgumentException("自定义技能仅支持 directory（本机目录）类型，第 "
+                        + (i + 1) + " 个技能为 " + type);
+            }
+            skill.setType("directory");
+        }
+    }
+
+    /** null 与空列表视为同一“未配置”状态，避免前端传 [] 被误判为修改并错误标记 override */
+    private boolean sameListIgnoringEmpty(List<?> left, List<?> right) {
+        boolean leftEmpty = left == null || left.isEmpty();
+        boolean rightEmpty = right == null || right.isEmpty();
+        if (leftEmpty && rightEmpty) {
+            return true;
+        }
+        return Objects.equals(left, right);
+    }
+
+    /** 把用户自定义的 MCP 列表覆盖到最新 YAML 配置上（没有则回退到 YAML 原值） */
+    private void copyToolMcpOverride(AiAgentConfigTableVO source, AiAgentConfigTableVO target) {
+        AiAgentConfigTableVO.Module.ChatModel sourceChat = chatModelOf(source);
+        if (sourceChat == null || target == null) {
+            return;
+        }
+        if (target.getModule() == null) {
+            target.setModule(new AiAgentConfigTableVO.Module());
+        }
+        AiAgentConfigTableVO.Module.ChatModel targetChat = target.getModule().getChatModel();
+        if (targetChat == null) {
+            targetChat = new AiAgentConfigTableVO.Module.ChatModel();
+            target.getModule().setChatModel(targetChat);
+        }
+        targetChat.setToolMcpList(sourceChat.getToolMcpList() == null
+                ? null : new ArrayList<>(sourceChat.getToolMcpList()));
+    }
+
+    /** 把用户自定义的技能列表覆盖到最新 YAML 配置上（没有则回退到 YAML 原值） */
+    private void copySkillOverride(AiAgentConfigTableVO source, AiAgentConfigTableVO target) {
+        AiAgentConfigTableVO.Module.ChatModel sourceChat = chatModelOf(source);
+        if (sourceChat == null || target == null) {
+            return;
+        }
+        if (target.getModule() == null) {
+            target.setModule(new AiAgentConfigTableVO.Module());
+        }
+        AiAgentConfigTableVO.Module.ChatModel targetChat = target.getModule().getChatModel();
+        if (targetChat == null) {
+            targetChat = new AiAgentConfigTableVO.Module.ChatModel();
+            target.getModule().setChatModel(targetChat);
+        }
+        targetChat.setSkillList(sourceChat.getSkillList() == null
+                ? null : new ArrayList<>(sourceChat.getSkillList()));
+    }
+
+    /** 把用户自定义的模型接入（Base URL / API Key / 路径 / 模型名称）整体覆盖到最新 YAML 配置上 */
+    private void copyModelOverride(AiAgentConfigTableVO source, AiAgentConfigTableVO target) {
+        if (source == null || source.getModule() == null || target == null) {
+            return;
+        }
+        if (target.getModule() == null) {
+            target.setModule(new AiAgentConfigTableVO.Module());
+        }
+        AiAgentConfigTableVO.Module.AiApi sourceAiApi = source.getModule().getAiApi();
+        if (sourceAiApi != null) {
+            AiAgentConfigTableVO.Module.AiApi targetAiApi = target.getModule().getAiApi();
+            if (targetAiApi == null) {
+                targetAiApi = new AiAgentConfigTableVO.Module.AiApi();
+                target.getModule().setAiApi(targetAiApi);
+            }
+            targetAiApi.setBaseUrl(sourceAiApi.getBaseUrl());
+            targetAiApi.setApiKey(sourceAiApi.getApiKey());
+            targetAiApi.setCompletionsPath(sourceAiApi.getCompletionsPath());
+            targetAiApi.setEmbeddingsPath(sourceAiApi.getEmbeddingsPath());
+        }
+        AiAgentConfigTableVO.Module.ChatModel sourceChat = source.getModule().getChatModel();
+        if (sourceChat != null) {
+            AiAgentConfigTableVO.Module.ChatModel targetChat = target.getModule().getChatModel();
+            if (targetChat == null) {
+                targetChat = new AiAgentConfigTableVO.Module.ChatModel();
+                target.getModule().setChatModel(targetChat);
+            }
+            targetChat.setModel(sourceChat.getModel());
+        }
+    }
+
+    private AiAgentConfigTableVO.Module.ChatModel chatModelOf(AiAgentConfigTableVO config) {
+        if (config == null || config.getModule() == null) {
+            return null;
+        }
+        return config.getModule().getChatModel();
+    }
+
+    private ReentrantLock lockFor(String agentId) {
+        return locks.computeIfAbsent(agentId, key -> new ReentrantLock());
+    }
+
+    private String extractApiKey(AiAgentConfigTableVO config) {
+        if (config == null || config.getModule() == null || config.getModule().getAiApi() == null) {
+            return null;
+        }
+        return config.getModule().getAiApi().getApiKey();
+    }
+
+    /** 提取根因消息用于展示；不记录配置内容，避免泄漏密钥 */
+    private String describeError(Throwable e) {
+        if (e == null) {
+            return "未知错误";
+        }
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String message = StringUtils.defaultIfBlank(root.getMessage(), e.getMessage());
+        message = StringUtils.defaultIfBlank(message, e.getClass().getSimpleName());
+        message = message.replaceAll("(?i)(api[-_]?key\\s*[=:]\\s*)\\S+", "$1***");
+        return message.length() > MAX_ERROR_LENGTH ? message.substring(0, MAX_ERROR_LENGTH) + "…" : message;
+    }
+}

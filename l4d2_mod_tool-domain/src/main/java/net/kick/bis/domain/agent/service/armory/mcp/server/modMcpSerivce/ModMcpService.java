@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modMcpSerivce;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 文件职责：Mod 查询与管理类 AI 工具（@Tool 方法，走 local 通道进程内调用）：
  *          列表查询、单个/批量启停、工坊转本地、重命名、移动到指定目录。
@@ -35,6 +37,7 @@ import java.util.Objects;
  * Mod 查询与管理本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "Mod 管理", summary = "查询、启停、重命名、移动和转移 Mod")
 @Service
 @RequiredArgsConstructor
 public class ModMcpService {

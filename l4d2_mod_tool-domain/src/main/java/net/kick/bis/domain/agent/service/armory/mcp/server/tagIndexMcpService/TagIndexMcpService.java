@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.tagIndexMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 ITagIndexStore（Mod 自定义标签与隐藏状态索引）的安全子集包装成 AI 可调用的 @Tool 方法。
@@ -24,6 +26,7 @@ import java.util.List;
  * Mod 标签与隐藏状态本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "标签管理", summary = "读取与保存 Mod 标签，设置隐藏状态")
 @Service
 @RequiredArgsConstructor
 public class TagIndexMcpService {

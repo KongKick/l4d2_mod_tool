@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modDetailMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModDetailService（单个 Mod 详情）包装成 AI 可调用的 @Tool 方法。
@@ -25,6 +27,7 @@ import java.nio.file.Path;
  * Mod 详情查询本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "Mod 详情", summary = "查看 Mod 的详细信息、章节任务与说明")
 @Service
 @RequiredArgsConstructor
 public class ModDetailMcpService {

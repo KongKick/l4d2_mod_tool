@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modVpkContentMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModVpkContentService 中只读浏览/预览/导出相关方法包装成 AI 可调用的 @Tool 方法：
@@ -37,6 +39,7 @@ import java.nio.file.Path;
  * Mod VPK 内容浏览、预览与导出本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "VPK 内容浏览", summary = "浏览 VPK 内容并预览贴图、模型、地图与脚本")
 @Service
 @RequiredArgsConstructor
 public class ModVpkContentMcpService {

@@ -7,6 +7,13 @@ package net.kick.bis.config;
  * 数据流：无运行时数据流；仅在 AOT 构建期生成反射元数据。
  */
 
+import net.kick.bis.api.dto.AiAgentConfigDTO;
+import net.kick.bis.api.dto.AiAgentConfigDetailDTO;
+import net.kick.bis.api.dto.AiAgentConfigOptionsDTO;
+import net.kick.bis.api.dto.AiAgentConfigRenameRequestDTO;
+import net.kick.bis.api.dto.AiAgentConfigSaveRequestDTO;
+import net.kick.bis.api.dto.AiAgentConfigSummaryDTO;
+import net.kick.bis.api.dto.AiAgentConfigToggleRequestDTO;
 import net.kick.bis.api.dto.ConflictExportRequestDTO;
 import net.kick.bis.api.dto.ConflictFileInfoDTO;
 import net.kick.bis.api.dto.ConflictTextPreviewDTO;
@@ -191,6 +198,43 @@ import org.springframework.context.annotation.Configuration;
         // Agent 配置（BeanUtils 复制的是内部类 Agent，嵌套类必须单独登记）
         AiAgentConfigTableVO.class,
         AiAgentConfigTableVO.Agent.class,
+        // Agent 配置持久化（ObjectMapper 读写完整配置 JSON）与配置管理接口 DTO
+        AiAgentConfigTableVO.Module.class,
+        AiAgentConfigTableVO.Module.Agent.class,
+        AiAgentConfigTableVO.Module.AiApi.class,
+        AiAgentConfigTableVO.Module.ChatModel.class,
+        AiAgentConfigTableVO.Module.ChatModel.Skill.class,
+        AiAgentConfigTableVO.Module.ChatModel.ToolMcp.class,
+        AiAgentConfigTableVO.Module.ChatModel.ToolMcp.LocalParameters.class,
+        AiAgentConfigTableVO.Module.ChatModel.ToolMcp.SSEServerParameters.class,
+        AiAgentConfigTableVO.Module.ChatModel.ToolMcp.StreamableHTTPServerParameters.class,
+        AiAgentConfigTableVO.Module.ChatModel.ToolMcp.StdioServerParameters.class,
+        AiAgentConfigTableVO.Module.ChatModel.ToolMcp.StdioServerParameters.ServerParameters.class,
+        AiAgentConfigTableVO.Module.AgentWorkflow.class,
+        AiAgentConfigTableVO.Module.Runner.class,
+        AiAgentConfigDTO.class,
+        AiAgentConfigDTO.Agent.class,
+        AiAgentConfigDTO.Module.class,
+        AiAgentConfigDTO.Module.Agent.class,
+        AiAgentConfigDTO.Module.AiApi.class,
+        AiAgentConfigDTO.Module.ChatModel.class,
+        AiAgentConfigDTO.Module.ChatModel.Skill.class,
+        AiAgentConfigDTO.Module.ChatModel.ToolMcp.class,
+        AiAgentConfigDTO.Module.ChatModel.ToolMcp.LocalParameters.class,
+        AiAgentConfigDTO.Module.ChatModel.ToolMcp.SSEServerParameters.class,
+        AiAgentConfigDTO.Module.ChatModel.ToolMcp.StreamableHTTPServerParameters.class,
+        AiAgentConfigDTO.Module.ChatModel.ToolMcp.StdioServerParameters.class,
+        AiAgentConfigDTO.Module.ChatModel.ToolMcp.StdioServerParameters.ServerParameters.class,
+        AiAgentConfigDTO.Module.AgentWorkflow.class,
+        AiAgentConfigDTO.Module.Runner.class,
+        AiAgentConfigDetailDTO.class,
+        AiAgentConfigRenameRequestDTO.class,
+        AiAgentConfigSaveRequestDTO.class,
+        AiAgentConfigToggleRequestDTO.class,
+        AiAgentConfigSummaryDTO.class,
+        AiAgentConfigOptionsDTO.class,
+        AiAgentConfigOptionsDTO.McpServiceDTO.class,
+        AiAgentConfigOptionsDTO.McpToolDTO.class,
         // 冲突检测
         ConflictResult.class,
         ConflictGroup.class,

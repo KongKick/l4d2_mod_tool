@@ -1,0 +1,61 @@
+package net.kick.bis.infrastructure.dao.mapper;
+
+/*
+ * 文件职责：ai_agent_config 表的 MyBatis-Plus Mapper。
+ * 所属层：infrastructure / dao.mapper。
+ * 关键依赖：AiAgentConfigPO、BaseMapper。
+ * 数据流：AiAgentConfigRepositoryImpl → 本接口 → ai_agent_config 表。
+ */
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import net.kick.bis.infrastructure.dao.po.AiAgentConfigPO;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+
+/**
+ * 智能体配置表 Mapper。
+ *
+ * <p>写入使用 SQLite ON CONFLICT UPSERT：需要支持把 api_key 等字段清空为 NULL，
+ * 避免 MyBatis-Plus 默认更新策略忽略 null 字段；逻辑删除过的同一 agentId 再次保存会恢复原行。
+ */
+@Mapper
+public interface AiAgentConfigMapper extends BaseMapper<AiAgentConfigPO> {
+
+    /**
+     * 新增或覆盖一条智能体配置。
+     *
+     * <p>create_time 首次插入后保持不变；逻辑删除行重新保存时恢复为未删除。
+     *
+     * @param po 配置行（字段可为 null，表示清空该列）
+     * @return 受影响行数
+     */
+    @Insert("""
+            INSERT INTO ai_agent_config (agent_id, agent_name, agent_desc, enabled, base_url, api_key,
+                                         completions_path, embeddings_path, model, config_json, revision,
+                                         name_overridden, enabled_overridden, mcp_overridden, skill_overridden, model_overridden,
+                                         create_time, update_time, deleted)
+            VALUES (#{agentId}, #{agentName}, #{agentDesc}, #{enabled}, #{baseUrl}, #{apiKey},
+                    #{completionsPath}, #{embeddingsPath}, #{model}, #{configJson}, #{revision},
+                    #{nameOverridden}, #{enabledOverridden}, #{mcpOverridden}, #{skillOverridden}, #{modelOverridden},
+                    #{createTime}, #{updateTime}, 0)
+            ON CONFLICT(agent_id) DO UPDATE SET
+                agent_name = excluded.agent_name,
+                agent_desc = excluded.agent_desc,
+                enabled = excluded.enabled,
+                base_url = excluded.base_url,
+                api_key = excluded.api_key,
+                completions_path = excluded.completions_path,
+                embeddings_path = excluded.embeddings_path,
+                model = excluded.model,
+                config_json = excluded.config_json,
+                revision = excluded.revision,
+                name_overridden = excluded.name_overridden,
+                enabled_overridden = excluded.enabled_overridden,
+                mcp_overridden = excluded.mcp_overridden,
+                skill_overridden = excluded.skill_overridden,
+                model_overridden = excluded.model_overridden,
+                update_time = excluded.update_time,
+                deleted = 0
+            """)
+    int upsert(AiAgentConfigPO po);
+}

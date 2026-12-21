@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modVpkEditMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModVpkContentService 中基于编辑会话的写操作包装成 AI 可调用的 @Tool 方法：
@@ -41,6 +43,7 @@ import java.util.Set;
  * Mod VPK 编辑会话本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "VPK 编辑", summary = "创建编辑会话，修改 VPK 内文本与文件并提交")
 @Service
 @RequiredArgsConstructor
 public class ModVpkEditMcpService {

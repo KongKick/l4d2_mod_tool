@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modelStatsMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModelStatsService（扫描全部 Mod 的模型面数统计）包装成 AI 可调用的只读 @Tool 方法。
@@ -23,6 +25,7 @@ import java.nio.file.Path;
  * 模型面数统计本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "模型统计", summary = "统计 Mod 模型面数与资源占用")
 @Service
 @RequiredArgsConstructor
 public class ModelStatsMcpService {

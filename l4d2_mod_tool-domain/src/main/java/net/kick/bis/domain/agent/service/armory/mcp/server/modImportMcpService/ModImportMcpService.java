@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modImportMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModImportService（从本机 .vpk/.zip 导入 Mod 到 addons）包装成 AI 可调用的 @Tool 方法。
@@ -27,6 +29,7 @@ import java.util.List;
  * Mod 导入本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "Mod 导入", summary = "从本地文件导入 Mod 到 Mod 库")
 @Service
 @RequiredArgsConstructor
 public class ModImportMcpService {

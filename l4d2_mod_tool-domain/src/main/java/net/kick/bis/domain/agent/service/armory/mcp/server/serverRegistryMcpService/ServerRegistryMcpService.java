@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.serverRegistryMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IServerRegistryService（服务器收藏、最近连接、直连 Steam、A2S 在线状态、配置导入导出）包装成 AI 可调用的 @Tool 方法。
@@ -34,6 +36,7 @@ import java.util.Objects;
  * 服务器收藏与状态查询本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "服务器收藏", summary = "管理游戏服务器收藏、状态查询与配置导入导出")
 @Service
 @RequiredArgsConstructor
 public class ServerRegistryMcpService {

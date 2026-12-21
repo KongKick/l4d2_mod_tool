@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.conflictMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IConflictFileService（冲突文件多格式预览、替换与导出）包装成 AI 可调用的 @Tool 方法。
@@ -37,6 +39,7 @@ import java.nio.file.Paths;
  * 冲突文件预览、替换与导出本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "冲突文件处理", summary = "预览、替换和导出冲突文件中的贴图、模型、地图与脚本")
 @Service
 @RequiredArgsConstructor
 public class ConflictFileMcpService {

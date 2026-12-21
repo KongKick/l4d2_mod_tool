@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modExportMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModExportService（选中 Mod 打包导出为 ZIP）包装成 AI 可调用的 @Tool 方法。
@@ -26,6 +28,7 @@ import java.util.List;
  * Mod 导出本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "Mod 导出", summary = "将 Mod 打包导出为 ZIP 文件")
 @Service
 @RequiredArgsConstructor
 public class ModExportMcpService {

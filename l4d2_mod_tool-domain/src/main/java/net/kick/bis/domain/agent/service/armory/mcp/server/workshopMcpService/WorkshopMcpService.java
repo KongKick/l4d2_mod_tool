@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.workshopMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IWorkshopService（创意工坊门面：链接/ID 解析、浏览列表、详情、详情增强、远端更新时间批量查询）包装成 AI 可调用的 @Tool 方法。
@@ -35,6 +37,7 @@ import java.util.regex.Pattern;
  * 创意工坊本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "创意工坊", summary = "解析工坊链接并查询作品详情与更新时间")
 @Service
 @RequiredArgsConstructor
 public class WorkshopMcpService {

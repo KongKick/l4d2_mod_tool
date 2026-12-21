@@ -12,7 +12,7 @@ package net.kick.bis.domain.agent.service;
 import com.google.adk.events.Event;
 import io.reactivex.rxjava3.core.Flowable;
 import net.kick.bis.domain.agent.model.entity.ChatCommandEntity;
-import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
 
 import java.util.List;
 
@@ -21,16 +21,16 @@ import java.util.List;
  *
  * <p>职责边界：只定义会话能力；实现负责与服务端 Runner/会话映射。
  * <p>生命周期：实现为 Spring 单例。
- * <p>线程安全：取决于实现（实现内用 ConcurrentHashMap 保存 userId→sessionId）。
+ * <p>线程安全：取决于实现（会话映射保存在 AgentRuntime 内部，按运行实例隔离）。
  */
 public interface IChatService {
 
     /**
-     * 查询智能体信息列表（直接来自配置表，不查询运行状态）。
+     * 查询当前可用（已启用且装配成功）的智能体运行态列表。
      *
-     * @return 配置表中的 Agent 列表；配置为空时返回空列表
+     * @return 可用运行态列表；没有时返回空列表
      */
-    List<AiAgentConfigTableVO.Agent> queryAiAgentConfigList();
+    List<AiAgentRuntime> queryAiAgentConfigList();
 
     /**
      * 创建会话返回会话 id。

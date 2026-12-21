@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.updateMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IUpdateService（版本检查、下载源与测速、安装包后台下载/取消/进度）包装成 AI 可调用的 @Tool 方法。
@@ -28,6 +30,7 @@ import java.util.List;
  * 版本更新本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "软件更新", summary = "检查版本更新、镜像源并下载更新包")
 @Service
 @RequiredArgsConstructor
 public class UpdateMcpService {

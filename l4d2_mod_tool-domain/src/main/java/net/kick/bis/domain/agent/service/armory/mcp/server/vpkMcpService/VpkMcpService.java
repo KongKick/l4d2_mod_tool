@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.vpkMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IVpkService（单文件 VPK 解包/打包工具箱）包装成 AI 可调用的 @Tool 方法。
@@ -27,6 +29,7 @@ import java.io.IOException;
  * VPK 打包/解包本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "VPK 打包解包", summary = "解包 VPK 或重新打包 VPK 文件")
 @Service
 @RequiredArgsConstructor
 public class VpkMcpService {

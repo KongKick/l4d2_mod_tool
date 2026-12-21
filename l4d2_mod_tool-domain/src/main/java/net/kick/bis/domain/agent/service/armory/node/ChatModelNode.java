@@ -93,11 +93,9 @@ public class ChatModelNode extends AbstractArmorySupport{
         AiAgentConfigTableVO.Module.ChatModel chatModel = module.getChatModel();
 
         OpenAiChatOptions openAiChatOptions = OpenAiChatOptions.builder().model(chatModel.getModel()).build();
+        List<ToolCallback> toolCallbacks = new ArrayList<>();
         List<AiAgentConfigTableVO.Module.ChatModel.ToolMcp> toolMcpList = chatModel.getToolMcpList();
         if (!CollectionUtils.isNullOrEmpty(toolMcpList)){
-//            List<McpSyncClient> mcpAsyncClients = toolMcpList.stream().map(toolMcp -> createMcpAsyncClient(toolMcp)).toList();
-//            openAiChatOptions.setToolCallbacks(SyncMcpToolCallbackProvider.syncToolCallbacks(mcpAsyncClients));
-            List<ToolCallback> toolCallbacks = new ArrayList<>();
             // 注意：每条 MCP 配置都 new 一个独立 DynamicContext，链路内的上下文不共享；当前 handler 均无状态，暂不影响结果
             toolMcpList.forEach(toolMcp -> {
                 try {
@@ -106,23 +104,23 @@ public class ChatModelNode extends AbstractArmorySupport{
                     throw new RuntimeException(e);
                 }
             });
-            openAiChatOptions.setToolCallbacks(toolCallbacks);
         }
 
         List<AiAgentConfigTableVO.Module.ChatModel.Skill> skillList = chatModel.getSkillList();
         if (!CollectionUtils.isNullOrEmpty(skillList)){
-            List<ToolCallback> toolCallbacks = new ArrayList<>();
+            List<ToolCallback> skillCallbacks = new ArrayList<>();
             skillList.forEach(skill -> {
                 try {
-                    toolCallbacks.addAll(defaultSkillCreateFactory.getLogicLink().apply(skill,new net.kick.bis.wrench.structure.link.multiple.DynamicContext()));
+                    skillCallbacks.addAll(defaultSkillCreateFactory.getLogicLink().apply(skill,new net.kick.bis.wrench.structure.link.multiple.DynamicContext()));
                 }catch (Exception e){
                     throw new RuntimeException(e);
                 }
             });
-
-            openAiChatOptions.getToolCallbacks().add(new MergedSkillsToolCallback(toolCallbacks));
-            // TODO(重构): 上面直接对 getToolCallbacks() 返回值 add：当 tool-mcp-list 为空而 skill-list 非空时，
-            // 该列表可能为 null 会 NPE，且直接改选项内部集合语义不清晰；建议单独收集后统一 setToolCallbacks。
+            toolCallbacks.add(new MergedSkillsToolCallback(skillCallbacks));
+        }
+        // 统一设置工具回调：tool-mcp-list 为空但 skill-list 非空时也不会 NPE
+        if (!toolCallbacks.isEmpty()) {
+            openAiChatOptions.setToolCallbacks(toolCallbacks);
         }
 
         OpenAiChatModel openAiChatModel = OpenAiChatModel.builder()

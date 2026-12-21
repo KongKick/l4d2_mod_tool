@@ -1,12 +1,12 @@
 package net.kick.bis.domain.agent.service.armory.node;
 
 /*
- * 文件职责：运行器节点——用最终 Agent 创建 InMemoryRunner，包装成注册对象并动态注册到 Spring 容器。
- * 所属领域：agent（默认未启用：ai.agent.config.enabled=false）。
- * 关键依赖：ADK 的 InMemoryRunner/BasePlugin、SpringUtil（静态取插件 Bean 与动态注册）。
+ * 文件职责：运行器节点——用最终 Agent 创建 InMemoryRunner 并包装成注册对象返回（不直接写容器）。
+ * 所属领域：agent（由 AiAgentConfigService 负责把装配结果写入运行态注册表）。
+ * 关键依赖：ADK 的 InMemoryRunner/BasePlugin、SpringUtil（按名取插件 Bean）。
  * 被谁调用：AgentWorkflowNode.get 在无待处理工作流时路由到此；本节点是链的终点。
- * 数据来源/去向：DynamicContext.lastAgent → InMemoryRunner → Spring 容器 Bean（bean 名 = agentId）。
- * 结构说明：唯一产生“对外可见结果”的节点（注册 bean），也是装配链的结束点。
+ * 数据来源/去向：DynamicContext.lastAgent → InMemoryRunner → AiAgentRegisterVO（返回给 ArmoryService）。
+ * 结构说明：唯一产生“对外可见结果”的节点，结果由调用方登记到 AgentRuntimeRegistry。
  */
 
 import com.google.adk.agents.BaseAgent;
@@ -40,13 +40,13 @@ import java.util.Objects;
 public class RunnerNode extends AbstractArmorySupport {
 
     /**
-     * 取上下文中的 lastAgent 创建 Runner，并以 agentId 为 bean 名动态注册。
+     * 取上下文中的 lastAgent 创建 Runner 并包装为 AiAgentRegisterVO 返回。
      *
      * @param requestParameter 装配命令（读取 agent 元信息与 runner 配置）
      * @param dynamicContext 装配上下文（读取 lastAgent/agentGroup）
-     * @return 注册的 AiAgentRegisterVO（链的最终返回）
+     * @return 装配好的注册对象（链的最终返回）
      * @throws Exception lastAgent 为空等装配异常
-     * 副作用：向 Spring 容器动态注册/覆盖 Bean。
+     * 副作用：读取 Spring 容器中的插件 Bean；不再向容器动态注册 Bean。
      */
     @Override
     protected AiAgentRegisterVO doApply(ArmoryCommandEntity requestParameter, DefaultArmoryFactory.DynamicContext dynamicContext) throws Exception {
@@ -79,9 +79,6 @@ public class RunnerNode extends AbstractArmorySupport {
                 .runner(runner)
                 .build();
 
-        // TODO(重构): 通过静态 SpringUtil 动态注册 Bean，把“装配结果”藏在容器里，配合 DefaultArmoryFactory
-        // 的静态取用形成隐式契约（bean 名 = agentId）；建议改为显式注册表并注入到 ChatService。
-        SpringUtil.registerBean(agentId,aiAgentRegisterVO);
         return aiAgentRegisterVO;
     }
 

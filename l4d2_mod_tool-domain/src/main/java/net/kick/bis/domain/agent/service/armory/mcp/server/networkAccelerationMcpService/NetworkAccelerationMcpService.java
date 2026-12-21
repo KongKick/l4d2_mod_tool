@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.networkAccelerationMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 INetworkAccelerationService（Steam CDN 优选 IP 加速）包装成 AI 可调用的 @Tool 方法：
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Service;
  * Steam CDN 优选 IP 加速类本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "网络加速", summary = "查询与切换 Steam CDN 优选 IP 加速")
 @Service
 @RequiredArgsConstructor
 public class NetworkAccelerationMcpService {

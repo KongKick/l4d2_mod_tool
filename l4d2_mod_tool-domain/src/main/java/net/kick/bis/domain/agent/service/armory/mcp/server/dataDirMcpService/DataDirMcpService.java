@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.dataDirMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.agent.service.armory.mcp.server.dataDirMcpService.converter.DataDirMcpConverter;
@@ -18,6 +20,7 @@ import java.io.IOException;
  *      受检异常 IOException 必须在这里转成运行时异常，否则 Spring AI 默认异常处理器会直接中断整轮对话。
  */
 @Slf4j
+@McpServiceMeta(name = "数据目录", summary = "查询数据目录状态、空间占用及目录切换")
 @Service
 @RequiredArgsConstructor
 public class DataDirMcpService {

@@ -20,22 +20,19 @@ import com.google.genai.types.Part;
 import io.reactivex.rxjava3.core.Flowable;
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.agent.model.entity.ChatCommandEntity;
-import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
-import net.kick.bis.domain.agent.model.valobj.properties.AiAgentAutoConfigProperties;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRuntimeStatus;
 import net.kick.bis.domain.agent.service.IChatService;
-import net.kick.bis.domain.agent.service.armory.factory.DefaultArmoryFactory;
+import net.kick.bis.domain.agent.service.runtime.AgentRuntimeRegistry;
 import net.kick.bis.types.common.Constants;
 import net.kick.bis.types.enums.ResponseCode;
 import net.kick.bis.types.exception.AppException;
-import net.kick.bis.utils.SpringUtil;
-import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 会话服务实现：基于 ADK 的 InMemoryRunner 创建会话并转发消息，
@@ -52,59 +49,53 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ChatService implements IChatService {
 
     @Autowired
-    private AiAgentAutoConfigProperties aiAgentAutoConfigProperties;
-
-
-    @Autowired
-    private DefaultArmoryFactory defaultArmoryFactory;
-
-    // TODO(重构): 会话映射只以 userId 为键、忽略 agentId —— 同一用户切换智能体会复用另一个 Agent 的 sessionId；
-    // 且映射常驻内存、无过期与清理，长期运行会持续累积。建议键改为 (agentId, userId)，并加淘汰策略。
-    private final Map<String, String> userSessions = new ConcurrentHashMap<>();
+    private AgentRuntimeRegistry agentRuntimeRegistry;
 
     /**
-     * 返回配置表中已启用（is-enabled 不为 false）的 Agent 列表。
+     * 返回当前可用（READY）的智能体运行态列表，按 agentId 排序。
      *
-     * @return Agent 列表；配置对象或 tables 为空时返回空列表
+     * @return 运行态列表；没有可用智能体时返回空列表
      */
     @Override
-    public List<AiAgentConfigTableVO.Agent> queryAiAgentConfigList() {
-        if (Objects.isNull(aiAgentAutoConfigProperties)) return Collections.emptyList();
-        Map<String, AiAgentConfigTableVO> tables = aiAgentAutoConfigProperties.getTables();
-
-        if (MapUtils.isEmpty(tables)) return Collections.emptyList();
-        return tables.values().stream()
-                .filter(Objects::nonNull)
-                // 与 AiAgentAutoConfig 装配时的过滤保持一致：is-enabled=false 的配置未装配，不应出现在可选列表里
-                .filter(AiAgentConfigTableVO::getIsEnabled)
-                .map(AiAgentConfigTableVO::getAgent)
-                .filter(Objects::nonNull)
-                .toList();
+    public List<AiAgentRuntime> queryAiAgentConfigList() {
+        return agentRuntimeRegistry.listReady();
     }
 
     /**
      * 按用户复用会话：已存在则返回旧会话 id，否则创建新会话。
+     * 会话映射保存在运行实例内部，配置替换后旧映射随旧运行实例一起失效。
      *
-     * @param agentId 智能体 id（用于定位 Runner）
+     * @param agentId 智能体 id（用于定位运行实例）
      * @param userId 用户 id（复用键）
      * @return 会话 id
-     * @throws AppException 智能体未注册（NOT_F0UND_AGENT）
-     * 副作用：首次调用会在 ADK 会话服务中创建会话，并写入 userSessions。
+     * @throws AppException 智能体未注册或装配失败时抛 NOT_F0UND_AGENT
+     * 副作用：首次调用会在 ADK 会话服务中创建会话，并写入该运行实例的会话映射。
      */
     @Override
     public String createSession(String agentId, String userId) {
-        AiAgentRegisterVO aiAgentRegisterVO = defaultArmoryFactory.getAiAgentRegisterVO(agentId);
-        if (Objects.isNull(aiAgentRegisterVO)){
-            throw new AppException(ResponseCode.NOT_F0UND_AGENT);
-        }
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
-        String appName = aiAgentRegisterVO.getAppName();
-        return userSessions.computeIfAbsent(userId, uid -> {
+        AiAgentRuntime runtime = requireReadyRuntime(agentId);
+        AiAgentRegisterVO register = runtime.getRegister();
+        InMemoryRunner runner = register.getRunner();
+        String appName = register.getAppName();
+        return runtime.getUserSessions().computeIfAbsent(userId, uid -> {
             Session session = runner.sessionService()
                     .createSession(appName, uid)
                     .blockingGet();
             return session.id();
         });
+    }
+
+    /** 取 READY 运行实例；未加载、已禁用或装配失败时统一返回智能体不可用 */
+    private AiAgentRuntime requireReadyRuntime(String agentId) {
+        AiAgentRuntime runtime = agentRuntimeRegistry.get(agentId);
+        if (runtime == null) {
+            throw new AppException(ResponseCode.NOT_F0UND_AGENT);
+        }
+        if (runtime.getStatus() != AiAgentRuntimeStatus.READY || runtime.getRegister() == null) {
+            String detail = StringUtils.isBlank(runtime.getError()) ? "智能体当前不可用" : runtime.getError();
+            throw new AppException(ResponseCode.NOT_F0UND_AGENT, "智能体装配失败：" + detail);
+        }
+        return runtime;
     }
 
     /**
@@ -183,17 +174,15 @@ public class ChatService implements IChatService {
             throw new AppException(ResponseCode.PARAM_IS_NULL, "用户id为空");
         }
 
+        // 先定位运行实例：会话映射与 Runner 都归属于同一个运行版本，避免配置热更新后串用旧 Runner
+        AiAgentRuntime runtime = requireReadyRuntime(agentId);
+
         String sessionId = chatCommandEntity.getSessionId();
         if (StringUtils.isBlank(sessionId)){
-            sessionId = userSessions.get(userId);
+            sessionId = runtime.getUserSessions().get(userId);
             if (StringUtils.isBlank(sessionId)){
                 throw new AppException(ResponseCode.PARAM_IS_NULL, "会话id为空");
             }
-        }
-
-        AiAgentRegisterVO aiAgentRegisterVO = defaultArmoryFactory.getAiAgentRegisterVO(agentId);
-        if (Objects.isNull(aiAgentRegisterVO)){
-            throw new AppException(ResponseCode.NOT_F0UND_AGENT);
         }
         if (CollectionUtils.isNullOrEmpty(chatCommandEntity.getTexts())&&CollectionUtils.isNullOrEmpty(chatCommandEntity.getFiles())&&CollectionUtils.isNullOrEmpty(chatCommandEntity.getInlineDatas())){
             throw new AppException(ResponseCode.PARAM_IS_NULL, "本次会话输入内容为空");
@@ -219,7 +208,7 @@ public class ChatService implements IChatService {
                 parts.add(Part.fromUri(file.getFileUri(),file.getMimeType()));
             });
         }
-        InMemoryRunner runner = aiAgentRegisterVO.getRunner();
+        InMemoryRunner runner = runtime.getRegister().getRunner();
         Content content = Content.builder().role("user").parts(parts).build();
         RunConfig runConfig = RunConfig.builder().setStreamingMode(streamingMode).build();
 

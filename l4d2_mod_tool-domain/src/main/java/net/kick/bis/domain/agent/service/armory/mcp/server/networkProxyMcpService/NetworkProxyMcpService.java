@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.networkProxyMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 INetworkProxyService（全局 HTTP 代理：读取、保存、连通性测试）包装成 AI 可调用的 @Tool 方法。
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
  * 网络代理类本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "网络代理", summary = "查询、测试并保存网络代理设置")
 @Service
 @RequiredArgsConstructor
 public class NetworkProxyMcpService {

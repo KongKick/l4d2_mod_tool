@@ -1,11 +1,11 @@
 package net.kick.bis.domain.agent.service.armory.factory;
 
 /*
- * 文件职责：装配链工厂——给出链入口、按 agentId 取回已注册运行器，并定义链尾/异常处理器与共享动态上下文。
- * 所属领域：agent（默认未启用：ai.agent.config.enabled=false）。
- * 关键依赖：RootNode（链入口）、ADK BaseAgent、Spring AI 的 OpenAiApi/ChatModel、SpringUtil（静态取 Bean）。
- * 被谁调用：ArmoryService（装配）、ChatService（按 agentId 取 AiAgentRegisterVO）。
- * 数据来源/去向：不落盘；装配结果以 Spring Bean 形式保存在容器中。
+ * 文件职责：装配链工厂——给出链入口，并定义链尾/异常处理器与共享动态上下文。
+ * 所属领域：agent（AI 装配骨架）。
+ * 关键依赖：RootNode（链入口）、ADK BaseAgent、Spring AI 的 OpenAiApi/ChatModel。
+ * 被谁调用：ArmoryService。
+ * 数据来源/去向：不落盘；装配结果由 ArmoryService 返回，写入 AgentRuntimeRegistry。
  * 结构说明：策略树框架的“工厂 + 上下文”角色，节点顺序实际分散在各 Node.get() 中。
  */
 
@@ -18,7 +18,6 @@ import net.kick.bis.domain.agent.model.entity.ArmoryCommandEntity;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.service.armory.node.RootNode;
 import net.kick.bis.types.enums.AgentTypeEnum;
-import net.kick.bis.utils.SpringUtil;
 import net.kick.bis.wrench.structure.tree.StrategyHandler;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.openai.api.OpenAiApi;
@@ -28,10 +27,9 @@ import org.springframework.stereotype.Service;
 import java.util.*;
 
 /**
- * 装配工厂：提供装配策略链入口，并按 agentId 从容器取出已注册的智能体；
- * 同时定义链表的默认结束/异常处理器与装配过程共享的动态上下文
+ * 装配工厂：提供装配策略链入口，同时定义链表的默认结束/异常处理器与装配过程共享的动态上下文
  *
- * <p>职责边界：持有链入口引用、提供注册对象查询；不参与具体装配步骤。
+ * <p>职责边界：持有链入口引用；不参与具体装配步骤。
  * <p>生命周期：Spring 单例（@Service）；两个静态 handler 常驻。
  * <p>线程安全：字段只读；DynamicContext 每次装配独立创建，不跨线程共享。
  * <p>可变状态：无（DynamicContext 内的集合按次装配变化）。
@@ -48,27 +46,11 @@ public class DefaultArmoryFactory {
 
     /**
      * 返回装配策略链的入口节点。
-     * TODO(重构): 节点顺序被硬编码分散在各节点 get() 中（RootNode→AiApiNode→ChatModelNode→AgentNode
-     * →AgentWorkflowNode→{Loop/Parallel/Sequential}AgentNode→RunnerNode），改链要改多个类；
-     * 建议集中编排（显式 next 注册/有向图），便于阅读与增删节点。
      *
      * @return 链入口 RootNode（实际下一跳由各节点 get() 决定）
      */
     public StrategyHandler<ArmoryCommandEntity, DynamicContext, AiAgentRegisterVO> armoryStrategyHandler() {
         return rootNode;
-    }
-
-    /**
-     * 按 agentId 从 Spring 容器取出装配好的智能体注册对象。
-     * TODO(重构): 通过静态 SpringUtil 隐式取 Bean，装配结果依赖“bean 名=agentId”的命名约定，
-     * 编译期不可见且难以单测；建议改为注入 ApplicationContext 或显式注册表 Map。
-     *
-     * @param agentId 智能体 id（即动态注册时的 bean 名称）
-     * @return 已注册的运行器包装对象
-     * @throws org.springframework.beans.BeansException Bean 不存在或类型不符时抛出（未捕获）
-     */
-    public AiAgentRegisterVO getAiAgentRegisterVO(String agentId){
-        return SpringUtil.getBean(agentId,AiAgentRegisterVO.class);
     }
 
     /**

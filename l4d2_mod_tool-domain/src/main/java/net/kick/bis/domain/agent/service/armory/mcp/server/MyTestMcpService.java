@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 文件职责：示例本地工具——用 @Tool 注解把方法暴露为可被模型调用的工具。
  * 所属领域：agent（默认未启用：ai.agent.config.enabled=false）。
@@ -26,6 +28,7 @@ import org.springframework.stereotype.Service;
  * <p>可变状态：无。
  */
 @Slf4j
+@McpServiceMeta(name = "测试工具", summary = "示例内置 MCP 工具，仅用于调试测试")
 @Service
 public class MyTestMcpService {
 

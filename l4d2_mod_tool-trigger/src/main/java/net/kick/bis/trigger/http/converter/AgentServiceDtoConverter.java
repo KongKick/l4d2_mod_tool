@@ -3,7 +3,8 @@ package net.kick.bis.trigger.http.converter;
 import net.kick.bis.api.dto.AiAgentConfigResponseDTO;
 import net.kick.bis.api.dto.ChatResponseDTO;
 import net.kick.bis.api.dto.CreateSessionResponseDTO;
-import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
@@ -15,13 +16,15 @@ import org.springframework.stereotype.Component;
 @Component
 public class AgentServiceDtoConverter {
 
-    /** 智能体配置；null 入参返回 null */
-    public AiAgentConfigResponseDTO toAgentConfigDTO(AiAgentConfigTableVO.Agent agent) {
-        if (agent == null) {
+    /** 运行态 → 智能体配置摘要；null 入参返回 null */
+    public AiAgentConfigResponseDTO toAgentConfigDTO(AiAgentRuntime runtime) {
+        if (runtime == null || runtime.getRegister() == null) {
             return null;
         }
+        AiAgentRegisterVO register = runtime.getRegister();
         AiAgentConfigResponseDTO agentConfigDTO = new AiAgentConfigResponseDTO();
-        BeanUtils.copyProperties(agent, agentConfigDTO);
+        BeanUtils.copyProperties(register, agentConfigDTO);
+        agentConfigDTO.setConfigRevision(runtime.getRevision());
         return agentConfigDTO;
     }
 

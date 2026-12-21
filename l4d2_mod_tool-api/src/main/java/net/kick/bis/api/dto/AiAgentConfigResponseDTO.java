@@ -31,4 +31,9 @@ public class AiAgentConfigResponseDTO {
      */
     private String agentDesc;
 
+    /**
+     * 当前运行实例对应的配置版本号；前端据此判断配置是否已变更、是否需要重建会话
+     */
+    private Integer configRevision;
+
 }

@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.workshopUpdateMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IWorkshopUpdateService 的同步更新检测 check() 包装成 AI 可调用的 @Tool 方法。
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
  * 工坊 Mod 更新检测本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "工坊更新", summary = "检测已订阅工坊 Mod 的更新")
 @Service
 @RequiredArgsConstructor
 public class WorkshopUpdateMcpService {

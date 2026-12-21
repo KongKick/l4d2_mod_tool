@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.conflictMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IConflictService（Mod 冲突检测）包装成 AI 可调用的 @Tool 方法。
@@ -24,6 +26,7 @@ import java.nio.file.Path;
  * Mod 冲突检测本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "冲突检测", summary = "检测 Mod 之间的文件与资源冲突")
 @Service
 @RequiredArgsConstructor
 public class ConflictMcpService {

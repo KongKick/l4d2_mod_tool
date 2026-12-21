@@ -1,5 +1,7 @@
 package net.kick.bis.domain.agent.service.armory.mcp.server.modLoadOrderMcpService;
 
+import net.kick.bis.domain.agent.service.armory.mcp.server.McpServiceMeta;
+
 /*
  * 层次：AI Agent 本地工具服务（l4d2_mod_tool-domain）。
  * 职责：把 IModLoadOrderService 中适合 AI 调用的能力（读取加载顺序、按顺序重写 addonlist.txt）包装成 @Tool 方法。
@@ -29,6 +31,7 @@ import java.util.Objects;
  * addonlist.txt 加载顺序本地工具服务。
  */
 @Slf4j
+@McpServiceMeta(name = "加载顺序", summary = "读取并保存 addonlist.txt 的 Mod 加载顺序")
 @Service
 @RequiredArgsConstructor
 public class ModLoadOrderMcpService {

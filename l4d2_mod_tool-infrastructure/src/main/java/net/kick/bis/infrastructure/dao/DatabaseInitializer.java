@@ -27,12 +27,12 @@ import java.util.Map;
 @Order(0)
 public class DatabaseInitializer implements ApplicationRunner {
 
-    private static final int SCHEMA_VERSION = 17;
+    private static final int SCHEMA_VERSION = 21;
 
     private static final List<String> TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task", "watch_later");
+            "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config");
 
     /**
      * 只有这 4 张表历史上用过 created_at / updated_at 作为审计列。
@@ -51,7 +51,7 @@ public class DatabaseInitializer implements ApplicationRunner {
     private static final List<String> ALL_TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task", "watch_later");
+            "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -305,6 +305,30 @@ public class DatabaseInitializer implements ApplicationRunner {
                 )
                 """);
         jdbcTemplate.execute("""
+                -- 智能体配置表：前端自定义配置的持久化真源，一行对应一个智能体
+                CREATE TABLE IF NOT EXISTS ai_agent_config (
+                    agent_id TEXT PRIMARY KEY,           -- 智能体 ID（创建后不可修改）
+                    agent_name TEXT,                     -- 智能体展示名称
+                    agent_desc TEXT,                     -- 智能体描述
+                    enabled BIT NOT NULL DEFAULT 1,      -- 是否启用：1 启用并装配，0 禁用
+                    base_url TEXT,                       -- 模型接口 Base URL（OpenAI 兼容）
+                    api_key TEXT,                        -- 模型接口密钥（单独存储，不写入 config_json）
+                    completions_path TEXT,               -- 对话补全接口路径
+                    embeddings_path TEXT,                -- 向量接口路径
+                    model TEXT,                          -- 模型名称
+                    config_json TEXT,                    -- 非敏感完整配置 JSON（智能体、工具、工作流、运行器）
+                    revision INTEGER NOT NULL DEFAULT 1, -- 配置版本号，每次成功保存 +1
+                    name_overridden BIT NOT NULL DEFAULT 0,    -- YAML 同步时是否保留下用户在界面改过的展示名称
+                    enabled_overridden BIT NOT NULL DEFAULT 0, -- YAML 同步时是否保留用户在界面切换过的启用状态
+                    mcp_overridden BIT NOT NULL DEFAULT 0,     -- YAML 同步时是否保留用户自定义的 MCP 列表
+                    skill_overridden BIT NOT NULL DEFAULT 0,   -- YAML 同步时是否保留用户自定义的技能列表
+                    model_overridden BIT NOT NULL DEFAULT 0,   -- YAML 同步时是否保留用户自定义的模型接入配置
+                    create_time TEXT,                    -- 创建时间（ISO-8601）
+                    update_time TEXT,                    -- 最后更新时间（ISO-8601）
+                    deleted BIT NOT NULL DEFAULT 0       -- 逻辑删除：0 未删除，1 已删除
+                )
+                """);
+        jdbcTemplate.execute("""
                 -- schema 版本表：每完成一次结构变更插入一条
                 CREATE TABLE IF NOT EXISTS schema_version (
                     version INTEGER PRIMARY KEY,           -- 版本号，从 1 递增
@@ -330,6 +354,11 @@ public class DatabaseInitializer implements ApplicationRunner {
         ensureColumn("mod_tag", "hidden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("mod_identity", "creation_time", "INTEGER");
         ensureColumn("download_task", "file_last_modified", "INTEGER");
+        ensureColumn("ai_agent_config", "name_overridden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "enabled_overridden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "mcp_overridden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "skill_overridden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "model_overridden", "BIT NOT NULL DEFAULT 0");
     }
 
     /** 业务时间列：与审计列同形但语义不同，早期版本曾误当作旧审计列删除，这里保证存在 */

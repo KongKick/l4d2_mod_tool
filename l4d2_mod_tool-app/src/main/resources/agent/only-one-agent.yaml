@@ -6,7 +6,7 @@ ai:
       tables:
         testAgent03:
           is-enabled: true
-          app-name: testAgent01
+          app-name: l4d2_mod_agent
           agent:
             agent-id: 100002
             agent-name: L4D2游戏助手
@@ -26,6 +26,62 @@ ai:
                     name: modMcpService
                 - local:
                     name: configMcpService
+                - local:
+                    name: conflictMcpService
+                - local:
+                    name: conflictTextMcpService
+                - local:
+                    name: conflictFileMcpService
+                - local:
+                    name: downloadMcpService
+                - local:
+                    name: maintenanceMcpService
+                - local:
+                    name: minidumpMcpService
+                - local:
+                    name: networkAccelerationMcpService
+                - local:
+                    name: networkProxyMcpService
+                - local:
+                    name: modDetailMcpService
+                - local:
+                    name: modelStatsMcpService
+                - local:
+                    name: modExportMcpService
+                - local:
+                    name: modImportMcpService
+                - local:
+                    name: modLoadOrderMcpService
+                - local:
+                    name: modVpkContentMcpService
+                - local:
+                    name: modVpkEditMcpService
+                - local:
+                    name: problemScanMcpService
+                - local:
+                    name: recycleBinMcpService
+                - local:
+                    name: serverRegistryMcpService
+                - local:
+                    name: snapshotMcpService
+                - local:
+                    name: sprayMcpService
+                - local:
+                    name: tagIndexMcpService
+                - local:
+                    name: updateMcpService
+                - local:
+                    name: vpkMcpService
+                - local:
+                    name: watchLaterMcpService
+                - local:
+                    name: workshopMcpService
+                - local:
+                    name: workshopMetaMcpService
+                - local:
+                    name: workshopTranslationMcpService
+                - local:
+                    name: workshopUpdateMcpService
               # 需要挂载 Skill 时，把 skill 目录放在 classpath:agent/skills 下再打开
               #skill-list:
               #  - type: resource
