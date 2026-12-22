@@ -118,4 +118,15 @@ public interface IAiAgentConfigService {
      * @return 更新后的配置记录
      */
     AiAgentConfigRecord updateCustomConfig(String agentId, AiAgentConfigCustomUpdate update);
+
+    /**
+     * 删除自定义智能体配置（仅 CUSTOM 可删除；YAML 配置由文件维护，删除会被拒绝）。
+     * 逻辑删除数据库记录并立即从运行态注册表移除实例、释放会话；失败时不产生任何副作用。
+     *
+     * @param agentId          智能体 ID
+     * @param expectedRevision 前端读取到的版本号，非空时必须与当前版本一致
+     * @return true 表示删除成功
+     * @throws IllegalArgumentException 配置不存在、来自 YAML 或版本冲突
+     */
+    boolean deleteCustom(String agentId, Integer expectedRevision);
 }

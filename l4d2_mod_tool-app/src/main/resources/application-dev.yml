@@ -16,8 +16,9 @@ spring:
   # Agent 配置（可选）。按需启用，文件位于 classpath:agent/ 下
   config:
     import:
-      - optional:classpath:agent/test-agent.yml
+#      - optional:classpath:agent/test-agent.yml
       - optional:classpath:agent/only-one-agent.yaml
+#      - optional:classpath:agent/agent-draw-io.yml
 
   # 本地 SQLite 数据库：路径由启动引导写入系统属性 l4d2.data.dir，
   # 支持便携模式与用户在设置里切换数据目录；桌面单机单写者

@@ -19,8 +19,11 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -253,6 +256,9 @@ public class AiAgentConfigValidator {
                     }
                 }
             }
+            if (subAgents != null && !subAgents.isEmpty()) {
+                validateWorkflowConnections(workflow, prefix, errors);
+            }
             if (StringUtils.isNotBlank(name)) {
                 availableRefNames.add(name);
             }
@@ -261,6 +267,126 @@ public class AiAgentConfigValidator {
             }
         }
         return allWorkflowNames;
+    }
+
+    /**
+     * 校验显式工作流连线：
+     * - sequential / loop：必须形成一条从工作流入口出发、覆盖全部子节点的完整单向链；
+     * - parallel：每个子节点都必须从工作流入口连接，分支之间不能互相连线；
+     * - connections 为空时保持旧配置的隐式顺序连接规则，不做额外限制。
+     */
+    private void validateWorkflowConnections(AiAgentConfigTableVO.Module.AgentWorkflow workflow,
+                                             String prefix,
+                                             List<String> errors) {
+        List<AiAgentConfigTableVO.Module.AgentWorkflowConnection> connections = workflow.getConnections();
+        if (connections == null) {
+            return;
+        }
+        Set<String> childNames = new LinkedHashSet<>();
+        for (String subAgent : workflow.getSubAgents()) {
+            String trimmed = StringUtils.trimToNull(subAgent);
+            if (trimmed != null) {
+                childNames.add(trimmed);
+            }
+        }
+        if (childNames.isEmpty()) {
+            return;
+        }
+        AgentTypeEnum type = AgentTypeEnum.fromType(workflow.getType());
+        boolean parallel = type == AgentTypeEnum.Parallel;
+
+        if (parallel) {
+            Set<String> connectedTargets = new HashSet<>();
+            for (AiAgentConfigTableVO.Module.AgentWorkflowConnection connection : connections) {
+                if (connection == null) {
+                    continue;
+                }
+                String from = StringUtils.trimToNull(connection.getFrom());
+                String to = StringUtils.trimToNull(connection.getTo());
+                if (from != null) {
+                    errors.add(prefix + "是并行工作流，分支只能从工作流入口连接，不能在分支之间连线");
+                    continue;
+                }
+                if (to == null || !childNames.contains(to)) {
+                    errors.add(prefix + "连线引用了不存在的子节点：" + to);
+                    continue;
+                }
+                if (!connectedTargets.add(to)) {
+                    errors.add(prefix + "子节点存在重复连线：" + to);
+                }
+            }
+            List<String> unconnected = new ArrayList<>();
+            for (String child : childNames) {
+                if (!connectedTargets.contains(child)) {
+                    unconnected.add(child);
+                }
+            }
+            if (!unconnected.isEmpty()) {
+                errors.add(prefix + "存在未连线的子节点：" + String.join("、", unconnected));
+            }
+            return;
+        }
+
+        // sequential / loop：构建入口边与节点间边，检查单链完整性
+        Map<String, String> outgoing = new HashMap<>();
+        Set<String> incomingTargets = new HashSet<>();
+        List<String> entryTargets = new ArrayList<>();
+        int validEdgeCount = 0;
+        for (AiAgentConfigTableVO.Module.AgentWorkflowConnection connection : connections) {
+            if (connection == null) {
+                errors.add(prefix + "存在空连线配置");
+                continue;
+            }
+            String from = StringUtils.trimToNull(connection.getFrom());
+            String to = StringUtils.trimToNull(connection.getTo());
+            if (to == null || !childNames.contains(to)) {
+                errors.add(prefix + "连线引用了不存在的目标子节点：" + to);
+                continue;
+            }
+            if (from != null && (!childNames.contains(from) || from.equals(to))) {
+                errors.add(prefix + "连线包含无效或自连的来源节点：" + from + " → " + to);
+                continue;
+            }
+            validEdgeCount++;
+            if (!incomingTargets.add(to)) {
+                errors.add(prefix + "子节点存在多个上游连接：" + to);
+                continue;
+            }
+            String fromKey = from == null ? "__entry__" : from;
+            if (outgoing.containsKey(fromKey)) {
+                errors.add(from == null
+                        ? prefix + "工作流入口连接了多个首节点"
+                        : prefix + "子节点连接了多个下游：" + from);
+                continue;
+            }
+            outgoing.put(fromKey, to);
+            if (from == null) {
+                entryTargets.add(to);
+            }
+        }
+        if (entryTargets.size() != 1) {
+            errors.add(prefix + "需要且只能有一条从工作流入口出发的连接");
+        } else {
+            String cursor = entryTargets.get(0);
+            Set<String> visited = new HashSet<>();
+            while (cursor != null && childNames.contains(cursor) && visited.add(cursor)) {
+                cursor = outgoing.get(cursor);
+            }
+            if (cursor != null && visited.contains(cursor)) {
+                errors.add(prefix + "连线形成了循环");
+            }
+            List<String> unconnected = new ArrayList<>();
+            for (String child : childNames) {
+                if (!visited.contains(child)) {
+                    unconnected.add(child);
+                }
+            }
+            if (!unconnected.isEmpty()) {
+                errors.add(prefix + "存在未连线的子节点：" + String.join("、", unconnected));
+            } else if (validEdgeCount != childNames.size()) {
+                errors.add(prefix + "连线不完整，存在多余或重复的连接");
+            }
+        }
     }
 
     private void validateRunner(AiAgentConfigTableVO.Module.Runner runner,

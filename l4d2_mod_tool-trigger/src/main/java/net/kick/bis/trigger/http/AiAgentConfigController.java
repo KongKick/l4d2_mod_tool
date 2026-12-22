@@ -32,6 +32,7 @@ import net.kick.bis.trigger.http.support.AiAgentConfigExporter;
 import net.kick.bis.trigger.http.support.AiAgentConfigImporter;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -199,6 +200,13 @@ public class AiAgentConfigController implements IAiAgentConfigApi {
             throw new IllegalArgumentException("请求体不能为空");
         }
         return Response.success(configImporter.parseFile(requestDTO.getPath(), requestDTO.getFormat()));
+    }
+
+    @Override
+    @DeleteMapping("/configs/{agentId}")
+    public Response<Boolean> deleteConfig(@PathVariable("agentId") String agentId,
+                                          @RequestParam(value = "expectedRevision", required = false) Integer expectedRevision) {
+        return Response.success(aiAgentConfigService.deleteCustom(agentId, expectedRevision));
     }
 
     private AiAgentConfigTableVO requireSavedConfig(String agentId) {

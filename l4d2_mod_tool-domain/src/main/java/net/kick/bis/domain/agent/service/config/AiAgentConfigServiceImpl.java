@@ -493,6 +493,36 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
         }
     }
 
+    @Override
+    public boolean deleteCustom(String agentId, Integer expectedRevision) {
+        validateAgentId(agentId);
+        if (isYamlConfigured(agentId)) {
+            throw new IllegalArgumentException("该智能体由 YAML 文件配置，不能删除；如需移除请修改 YAML 配置文件");
+        }
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord existing = configRepository.findByAgentId(agentId);
+            if (existing == null || existing.getConfig() == null) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            int currentRevision = existing.getRevision() == null ? 0 : existing.getRevision();
+            if (expectedRevision != null && expectedRevision != currentRevision) {
+                throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
+                        + "），请刷新后重试");
+            }
+            if (!configRepository.deleteByAgentId(agentId)) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            AiAgentRuntime removed = runtimeRegistry.remove(agentId);
+            log.info("自定义智能体已删除：agentId={}, revision={}, runtimeReleased={}",
+                    agentId, currentRevision, removed != null);
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** 启动时逐个应用数据库配置：单个失败只记录 FAILED 运行态，不向上抛出 */
     private void applyAllOnStartup() {
         List<AiAgentConfigRecord> records;

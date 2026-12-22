@@ -134,6 +134,19 @@ public class AiAgentConfigDTO {
             private String description;
             private Integer maxIterations = 3;
             private List<String> subAgents;
+            /**
+             * 工作流内部显式连线；为空表示旧配置按 subAgents 顺序隐式完整连接
+             */
+            private List<AgentWorkflowConnection> connections;
+        }
+
+        @Data
+        public static class AgentWorkflowConnection {
+            /**
+             * 上游子节点名称；null 表示工作流入口
+             */
+            private String from;
+            private String to;
         }
     }
 }

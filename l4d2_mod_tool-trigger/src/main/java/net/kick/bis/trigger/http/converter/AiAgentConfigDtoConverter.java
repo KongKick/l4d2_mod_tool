@@ -296,6 +296,7 @@ public class AiAgentConfigDtoConverter {
             dto.setDescription(item.getDescription());
             dto.setMaxIterations(item.getMaxIterations());
             dto.setSubAgents(item.getSubAgents() == null ? null : new ArrayList<>(item.getSubAgents()));
+            dto.setConnections(toConnectionDTOList(item.getConnections()));
             result.add(dto);
         }
         return result;
@@ -317,6 +318,45 @@ public class AiAgentConfigDtoConverter {
             vo.setDescription(item.getDescription());
             vo.setMaxIterations(item.getMaxIterations());
             vo.setSubAgents(item.getSubAgents() == null ? null : new ArrayList<>(item.getSubAgents()));
+            vo.setConnections(toConnectionVOList(item.getConnections()));
+            result.add(vo);
+        }
+        return result;
+    }
+
+    private List<AiAgentConfigDTO.Module.AgentWorkflowConnection> toConnectionDTOList(
+            List<AiAgentConfigTableVO.Module.AgentWorkflowConnection> list) {
+        if (list == null) {
+            return null;
+        }
+        List<AiAgentConfigDTO.Module.AgentWorkflowConnection> result = new ArrayList<>(list.size());
+        for (AiAgentConfigTableVO.Module.AgentWorkflowConnection item : list) {
+            if (item == null) {
+                result.add(null);
+                continue;
+            }
+            AiAgentConfigDTO.Module.AgentWorkflowConnection dto = new AiAgentConfigDTO.Module.AgentWorkflowConnection();
+            dto.setFrom(item.getFrom());
+            dto.setTo(item.getTo());
+            result.add(dto);
+        }
+        return result;
+    }
+
+    private List<AiAgentConfigTableVO.Module.AgentWorkflowConnection> toConnectionVOList(
+            List<AiAgentConfigDTO.Module.AgentWorkflowConnection> list) {
+        if (list == null) {
+            return null;
+        }
+        List<AiAgentConfigTableVO.Module.AgentWorkflowConnection> result = new ArrayList<>(list.size());
+        for (AiAgentConfigDTO.Module.AgentWorkflowConnection item : list) {
+            if (item == null) {
+                result.add(null);
+                continue;
+            }
+            AiAgentConfigTableVO.Module.AgentWorkflowConnection vo = new AiAgentConfigTableVO.Module.AgentWorkflowConnection();
+            vo.setFrom(item.getFrom());
+            vo.setTo(item.getTo());
             result.add(vo);
         }
         return result;

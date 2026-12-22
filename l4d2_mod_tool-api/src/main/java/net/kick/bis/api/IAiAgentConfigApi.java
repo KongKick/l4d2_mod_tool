@@ -113,6 +113,15 @@ public interface IAiAgentConfigApi {
     Response<AiAgentConfigImportDTO> importConfigFile(AiAgentConfigImportRequestDTO requestDTO);
 
     /**
+     * 删除自定义智能体配置（YAML 配置不可删除）。删除后逻辑删除数据库记录并释放运行实例。
+     *
+     * @param agentId          智能体 ID
+     * @param expectedRevision 前端读取到的版本号，非空时必须与当前版本一致
+     * @return 删除成功返回 true
+     */
+    Response<Boolean> deleteConfig(String agentId, Integer expectedRevision);
+
+    /**
      * 查询前端可选的本地 MCP 服务与插件列表。
      *
      * @return 候选项

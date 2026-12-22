@@ -49,4 +49,13 @@ public interface IAiAgentConfigRepository {
      * 副作用：写入或更新 ai_agent_config 表一行
      */
     void upsert(AiAgentConfigRecord record);
+
+    /**
+     * 按智能体 ID 逻辑删除配置（deleted=1，保留原始记录用于排查与版本恢复）。
+     *
+     * @param agentId 智能体 ID
+     * @return true 表示确实删除了一条未删除的配置；不存在或已删除返回 false
+     * 副作用：更新 ai_agent_config 表一行的 deleted / update_time
+     */
+    boolean deleteByAgentId(String agentId);
 }

@@ -373,6 +373,23 @@ public class AiAgentConfigExporter {
             if (workflow.getSubAgents() != null && !workflow.getSubAgents().isEmpty()) {
                 item.put("sub-agents", new ArrayList<>(workflow.getSubAgents()));
             }
+            if (workflow.getConnections() != null) {
+                List<Map<String, Object>> connections = new ArrayList<>();
+                for (AiAgentConfigTableVO.Module.AgentWorkflowConnection connection : workflow.getConnections()) {
+                    if (connection == null) {
+                        continue;
+                    }
+                    Map<String, Object> edge = new LinkedHashMap<>();
+                    if (StringUtils.isNotBlank(connection.getFrom())) {
+                        edge.put("from", connection.getFrom());
+                    }
+                    if (StringUtils.isNotBlank(connection.getTo())) {
+                        edge.put("to", connection.getTo());
+                    }
+                    connections.add(edge);
+                }
+                item.put("connections", connections);
+            }
             result.add(item);
         }
         return result;
@@ -547,6 +564,23 @@ public class AiAgentConfigExporter {
             ArrayNode subAgentNodes = node.putArray("subAgents");
             for (String subAgent : subAgents) {
                 subAgentNodes.add(subAgent == null ? "" : subAgent);
+            }
+            if (workflow.getConnections() != null) {
+                ArrayNode connectionNodes = node.putArray("connections");
+                for (AiAgentConfigTableVO.Module.AgentWorkflowConnection connection : workflow.getConnections()) {
+                    if (connection == null) {
+                        continue;
+                    }
+                    ObjectNode edgeNode = connectionNodes.addObject();
+                    if (StringUtils.isNotBlank(connection.getFrom())) {
+                        edgeNode.put("from", connection.getFrom());
+                    } else {
+                        edgeNode.putNull("from");
+                    }
+                    if (StringUtils.isNotBlank(connection.getTo())) {
+                        edgeNode.put("to", connection.getTo());
+                    }
+                }
             }
 
             List<String> nextAncestors = new ArrayList<>(ancestors);

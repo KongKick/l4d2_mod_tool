@@ -100,6 +100,14 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
         aiAgentConfigMapper.upsert(po);
     }
 
+    @Override
+    public boolean deleteByAgentId(String agentId) {
+        if (agentId == null || agentId.isBlank()) {
+            return false;
+        }
+        return aiAgentConfigMapper.logicalDelete(agentId, LocalDateTime.now()) > 0;
+    }
+
     /** 把配置序列化为非敏感 JSON；序列化前清空 apiKey，避免密钥进入 config_json */
     private String writeConfigJson(AiAgentConfigTableVO config) {
         try {

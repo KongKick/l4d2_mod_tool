@@ -11,6 +11,10 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import net.kick.bis.infrastructure.dao.po.AiAgentConfigPO;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+
+import java.time.LocalDateTime;
 
 /**
  * 智能体配置表 Mapper。
@@ -58,4 +62,21 @@ public interface AiAgentConfigMapper extends BaseMapper<AiAgentConfigPO> {
                 deleted = 0
             """)
     int upsert(AiAgentConfigPO po);
+
+    /**
+     * 逻辑删除一条未删除的智能体配置。
+     *
+     * <p>显式 UPDATE 而不走 BaseMapper#deleteById：MyBatis-Plus 3.5.18 的 deleteById 默认方法在 native image 下
+     * 无法正常解析 mapper，这里与项目其它仓储保持一致，直接更新 deleted 与 update_time。
+     *
+     * @param agentId 智能体 ID
+     * @param now     更新时间
+     * @return 受影响行数
+     */
+    @Update("""
+            UPDATE ai_agent_config
+               SET deleted = 1, update_time = #{now}
+             WHERE agent_id = #{agentId} AND deleted = 0
+            """)
+    int logicalDelete(@Param("agentId") String agentId, @Param("now") LocalDateTime now);
 }

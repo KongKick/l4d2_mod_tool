@@ -428,6 +428,7 @@ public class AiAgentConfigImporter {
                 }
                 workflow.setMaxIterations(positiveInt(node.get("maxIterations"), 3));
                 workflow.setSubAgents(stringList(node.get("subAgents")));
+                workflow.setConnections(parseDrawConnections(node.get("connections")));
                 workflows.put(name, workflow);
             }
         }
@@ -463,6 +464,28 @@ public class AiAgentConfigImporter {
                 .agentWorkflows(new ArrayList<>(workflows.values()))
                 .runner(runner)
                 .build();
+    }
+
+    private List<AiAgentConfigDTO.Module.AgentWorkflowConnection> parseDrawConnections(JsonNode node) {
+        if (node == null || !node.isArray()) {
+            return null;
+        }
+        List<AiAgentConfigDTO.Module.AgentWorkflowConnection> result = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (item == null || !item.isObject()) {
+                continue;
+            }
+            String to = text(item, "to");
+            if (to.isEmpty()) {
+                continue;
+            }
+            AiAgentConfigDTO.Module.AgentWorkflowConnection connection = new AiAgentConfigDTO.Module.AgentWorkflowConnection();
+            String from = text(item, "from");
+            connection.setFrom(from.isEmpty() ? null : from);
+            connection.setTo(to);
+            result.add(connection);
+        }
+        return result;
     }
 
     private String normalizeWorkflowType(String type) {
