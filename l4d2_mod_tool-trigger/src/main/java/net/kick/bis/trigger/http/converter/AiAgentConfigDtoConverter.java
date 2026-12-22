@@ -52,6 +52,7 @@ public class AiAgentConfigDtoConverter {
         dto.setAgentName(agent == null ? null : agent.getAgentName());
         dto.setAgentDesc(agent == null ? null : agent.getAgentDesc());
         dto.setSource(source);
+        dto.setPromptHidden("YAML".equalsIgnoreCase(source) || Boolean.TRUE.equals(record.getPromptHidden()));
         dto.setEnabled(Boolean.TRUE.equals(config.getIsEnabled()));
         dto.setModel(config.getModule() == null || config.getModule().getChatModel() == null
                 ? null : config.getModule().getChatModel().getModel());
@@ -77,17 +78,50 @@ public class AiAgentConfigDtoConverter {
         dto.setAgentName(agent == null ? null : agent.getAgentName());
         dto.setAgentDesc(agent == null ? null : agent.getAgentDesc());
         dto.setSource(source);
+        boolean yamlSource = "YAML".equalsIgnoreCase(source);
+        boolean promptHidden = yamlSource || Boolean.TRUE.equals(record.getPromptHidden());
+        dto.setPromptHidden(promptHidden);
         dto.setEnabled(Boolean.TRUE.equals(config.getIsEnabled()));
         dto.setRevision(record.getRevision());
         dto.setStatus(resolveStatus(config, runtime));
         dto.setError(runtime == null || runtime.getStatus() != AiAgentRuntimeStatus.FAILED ? null : runtime.getError());
         dto.setApiKeySet(apiKeySet);
         AiAgentConfigDTO configDTO = toConfigDTO(config);
-        if ("YAML".equalsIgnoreCase(source)) {
+        if (yamlSource) {
             maskYamlConfig(configDTO);
+        } else if (promptHidden) {
+            maskPromptInstructions(configDTO, false);
         }
         dto.setConfig(configDTO);
         return dto;
+    }
+
+    /**
+     * 隐藏提示词的配置：只脱敏标记了 promptHidden 的子智能体提示词，用户新增的可见子智能体保持明文；
+     * 兼容早期没有逐项标记的隐藏配置：若所有子智能体的 promptHidden 都为空，则整体脱敏（之后返回时会补齐逐项标记）。
+     */
+    private void maskPromptInstructions(AiAgentConfigDTO configDTO, boolean maskAll) {
+        if (configDTO == null || configDTO.getModule() == null || configDTO.getModule().getAgents() == null) {
+            return;
+        }
+        List<AiAgentConfigDTO.Module.Agent> agents = configDTO.getModule().getAgents();
+        boolean anyExplicitFlag = false;
+        for (AiAgentConfigDTO.Module.Agent agent : agents) {
+            if (agent != null && agent.getPromptHidden() != null) {
+                anyExplicitFlag = true;
+                break;
+            }
+        }
+        boolean legacyMaskAll = !maskAll && !anyExplicitFlag;
+        for (AiAgentConfigDTO.Module.Agent agent : agents) {
+            if (agent == null) {
+                continue;
+            }
+            if (maskAll || legacyMaskAll || Boolean.TRUE.equals(agent.getPromptHidden())) {
+                agent.setInstruction(MASKED_INSTRUCTION);
+                agent.setPromptHidden(true);
+            }
+        }
     }
 
     /** 仅作用于 API DTO，不改动领域配置对象与数据库内容 */
@@ -99,13 +133,7 @@ public class AiAgentConfigDtoConverter {
         if (module.getAiApi() != null) {
             module.getAiApi().setBaseUrl(MASKED_VALUE);
         }
-        if (module.getAgents() != null) {
-            for (AiAgentConfigDTO.Module.Agent agent : module.getAgents()) {
-                if (agent != null) {
-                    agent.setInstruction(MASKED_INSTRUCTION);
-                }
-            }
-        }
+        maskPromptInstructions(configDTO, true);
     }
 
     public AiAgentConfigOptionsDTO toOptions(List<LocalMcpServiceInfo> services, List<String> pluginNames) {
@@ -255,6 +283,7 @@ public class AiAgentConfigDtoConverter {
             dto.setInstruction(item.getInstruction());
             dto.setDescription(item.getDescription());
             dto.setOutputKey(item.getOutputKey());
+            dto.setPromptHidden(item.getPromptHidden());
             result.add(dto);
         }
         return result;
@@ -275,6 +304,7 @@ public class AiAgentConfigDtoConverter {
             vo.setInstruction(item.getInstruction());
             vo.setDescription(item.getDescription());
             vo.setOutputKey(item.getOutputKey());
+            vo.setPromptHidden(item.getPromptHidden());
             result.add(vo);
         }
         return result;

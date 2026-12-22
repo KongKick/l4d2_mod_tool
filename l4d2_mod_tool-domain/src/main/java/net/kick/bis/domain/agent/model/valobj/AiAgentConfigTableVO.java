@@ -293,6 +293,11 @@ public class AiAgentConfigTableVO {
              * 当前只能输出内容的关键字 方便后续调用
              */
             private String outputKey;
+
+            /**
+             * 提示词是否对前端隐藏（YAML 或继承自隐藏来源）：数据库仍保存真实提示词，返回详情时仅替换为脱敏占位
+             */
+            private Boolean promptHidden;
         }
 
         @Data

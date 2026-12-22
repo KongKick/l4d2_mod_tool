@@ -19,4 +19,10 @@ public class AiAgentConfigSaveRequestDTO {
 
     /** 打开编辑页时读取到的版本号；用于并发保护，新建时传 null 或 0 */
     private Integer expectedRevision;
+
+    /**
+     * 新建配置时继承提示词的来源智能体 ID（仅来源提示词被隐藏、前端拿不到明文时需要）。
+     * 服务端按子智能体名称/顺序把来源配置里的真实提示词写入占位提示词字段，不向前端暴露明文。
+     */
+    private String inheritFromAgentId;
 }

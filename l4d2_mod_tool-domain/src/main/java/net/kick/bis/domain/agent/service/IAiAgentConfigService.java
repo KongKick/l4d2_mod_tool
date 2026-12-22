@@ -76,6 +76,17 @@ public interface IAiAgentConfigService {
                                      String newApiKey, Boolean clearApiKey, Integer expectedRevision);
 
     /**
+     * 保存并应用配置（支持新建时从已有智能体继承隐藏提示词）。
+     *
+     * @param inheritFromAgentId 仅新建时生效：来源智能体 ID，把来源真实提示词填入带脱敏占位的子智能体，
+     *                           并在来源提示词隐藏时让新配置继续保持提示词脱敏；可为 null
+     * @return 保存后的配置记录（含实际使用的 apiKey，由接口层脱敏后再返回）
+     */
+    AiAgentConfigRecord saveAndApply(String agentId, AiAgentConfigTableVO submittedConfig,
+                                     String newApiKey, Boolean clearApiKey, Integer expectedRevision,
+                                     String inheritFromAgentId);
+
+    /**
      * 重新应用数据库中已保存的配置。
      *
      * @param agentId 智能体 ID

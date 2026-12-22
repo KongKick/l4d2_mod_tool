@@ -107,7 +107,8 @@ public class AiAgentConfigController implements IAiAgentConfigApi {
         AiAgentConfigTableVO config = dtoConverter.toDomainConfig(requestDTO.getConfig());
         AiAgentConfigRecord saved = aiAgentConfigService.saveAndApply(
                 agentId, config, requestDTO.getApiKey(),
-                requestDTO.getClearApiKey(), requestDTO.getExpectedRevision());
+                requestDTO.getClearApiKey(), requestDTO.getExpectedRevision(),
+                requestDTO.getInheritFromAgentId());
         // toDetail 会主动清空 apiKey，响应不回传明文密钥
         return Response.success(dtoConverter.toDetail(saved, aiAgentConfigService.getRuntime(agentId), sourceOf(agentId)));
     }

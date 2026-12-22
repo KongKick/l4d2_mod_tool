@@ -24,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -41,6 +42,8 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
 
     private static final Pattern AGENT_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final int MAX_ERROR_LENGTH = 500;
+    /** 与前端/转换器一致的提示词脱敏占位：保存时由服务端用来源真实提示词替换 */
+    private static final String MASKED_INSTRUCTION = "【提示词已脱敏】";
 
     @Autowired
     private IAiAgentConfigRepository configRepository;
@@ -115,6 +118,13 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
     @Override
     public AiAgentConfigRecord saveAndApply(String agentId, AiAgentConfigTableVO submittedConfig,
                                             String newApiKey, Boolean clearApiKey, Integer expectedRevision) {
+        return saveAndApply(agentId, submittedConfig, newApiKey, clearApiKey, expectedRevision, null);
+    }
+
+    @Override
+    public AiAgentConfigRecord saveAndApply(String agentId, AiAgentConfigTableVO submittedConfig,
+                                            String newApiKey, Boolean clearApiKey, Integer expectedRevision,
+                                            String inheritFromAgentId) {
         validateAgentId(agentId);
         if (isYamlConfigured(agentId)) {
             throw new IllegalArgumentException("该智能体由 YAML 文件配置，除展示名称、启用状态、模型接入、MCP 与技能外，其余配置只读");
@@ -156,6 +166,25 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             }
 
             String existingKey = existing == null ? null : extractApiKey(existing.getConfig());
+
+            // 隐藏提示词的继承：前端只提交脱敏占位，真实提示词由服务端按来源配置回填，不能经由接口暴露
+            boolean promptHidden = false;
+            if (existing == null && StringUtils.isNotBlank(inheritFromAgentId)) {
+                String sourceId = inheritFromAgentId.trim();
+                if (sourceId.equals(agentId)) {
+                    throw new IllegalArgumentException("不能从正在创建的智能体自身继承提示词");
+                }
+                AiAgentConfigRecord source = configRepository.findByAgentId(sourceId);
+                if (source == null || source.getConfig() == null) {
+                    throw new IllegalArgumentException("继承的智能体不存在：" + sourceId);
+                }
+                inheritMaskedInstructions(source.getConfig(), submittedConfig, "继承");
+                promptHidden = isYamlConfigured(sourceId) || Boolean.TRUE.equals(source.getPromptHidden());
+            } else if (existing != null && Boolean.TRUE.equals(existing.getPromptHidden())) {
+                inheritMaskedInstructions(existing.getConfig(), submittedConfig, "保留");
+                promptHidden = true;
+            }
+
             String effectiveKey;
             if (Boolean.TRUE.equals(clearApiKey)) {
                 effectiveKey = null;
@@ -182,6 +211,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             AiAgentConfigRecord record = AiAgentConfigRecord.builder()
                     .config(submittedConfig)
                     .revision(nextRevision)
+                    .promptHidden(promptHidden)
                     .build();
             // 装配成功后才落库：校验或装配失败时数据库保持原配置
             configRepository.upsert(record);
@@ -660,6 +690,77 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
         if (StringUtils.isBlank(agentId) || !AGENT_ID_PATTERN.matcher(agentId).matches()) {
             throw new IllegalArgumentException("agentId 只能包含字母、数字、下划线或短横线，长度 1~64");
         }
+    }
+
+    /**
+     * 回填被隐藏的真实提示词：只处理提交配置中仍为脱敏占位的子智能体，用户新填或新增子智能体的提示词保持不变。
+     * 先按名称匹配；名称被改过时按同一位置回退（仅当该来源项未被其他子智能体按名称占用，避免新插入节点误拿提示词）。
+     */
+    private void inheritMaskedInstructions(AiAgentConfigTableVO sourceConfig, AiAgentConfigTableVO targetConfig,
+                                           String actionName) {
+        if (targetConfig == null || targetConfig.getModule() == null
+                || targetConfig.getModule().getAgents() == null) {
+            return;
+        }
+        List<AiAgentConfigTableVO.Module.Agent> targetAgents = targetConfig.getModule().getAgents();
+        List<AiAgentConfigTableVO.Module.Agent> sourceAgents = sourceConfig == null || sourceConfig.getModule() == null
+                ? null : sourceConfig.getModule().getAgents();
+        if (sourceAgents == null) {
+            sourceAgents = List.of();
+        }
+        Map<String, Integer> sourceIndexByName = new HashMap<>();
+        for (int i = 0; i < sourceAgents.size(); i++) {
+            AiAgentConfigTableVO.Module.Agent item = sourceAgents.get(i);
+            if (item != null) {
+                String name = StringUtils.trimToEmpty(item.getName());
+                if (StringUtils.isNotBlank(name)) {
+                    sourceIndexByName.putIfAbsent(name, i);
+                }
+            }
+        }
+        boolean[] sourceUsed = new boolean[sourceAgents.size()];
+        List<Integer> pending = new ArrayList<>();
+        for (int i = 0; i < targetAgents.size(); i++) {
+            AiAgentConfigTableVO.Module.Agent item = targetAgents.get(i);
+            if (item == null) {
+                continue;
+            }
+            if (!isMaskedInstruction(item.getInstruction())) {
+                // 用户新填/新增子智能体的提示词：保持明文并标记为可见
+                item.setPromptHidden(false);
+                continue;
+            }
+            Integer sourceIndex = sourceIndexByName.get(StringUtils.trimToEmpty(item.getName()));
+            if (sourceIndex != null && isUsableInstruction(sourceAgents.get(sourceIndex))) {
+                item.setInstruction(sourceAgents.get(sourceIndex).getInstruction());
+                item.setPromptHidden(true);
+                sourceUsed[sourceIndex] = true;
+            } else {
+                pending.add(i);
+            }
+        }
+        for (Integer index : pending) {
+            if (index < sourceAgents.size() && !sourceUsed[index] && isUsableInstruction(sourceAgents.get(index))) {
+                targetAgents.get(index).setInstruction(sourceAgents.get(index).getInstruction());
+                targetAgents.get(index).setPromptHidden(true);
+                sourceUsed[index] = true;
+            }
+        }
+        for (AiAgentConfigTableVO.Module.Agent item : targetAgents) {
+            if (item != null && isMaskedInstruction(item.getInstruction())) {
+                throw new IllegalArgumentException("提示词" + actionName + "失败：找不到来源子智能体「"
+                        + StringUtils.trimToEmpty(item.getName()) + "」对应的提示词");
+            }
+        }
+    }
+
+    private boolean isMaskedInstruction(String instruction) {
+        return instruction != null && MASKED_INSTRUCTION.equals(instruction.trim());
+    }
+
+    private boolean isUsableInstruction(AiAgentConfigTableVO.Module.Agent sourceAgent) {
+        return sourceAgent != null && StringUtils.isNotBlank(sourceAgent.getInstruction())
+                && !isMaskedInstruction(sourceAgent.getInstruction());
     }
 
     /** 自定义技能只允许 directory（本机目录）类型：空类型归一为 directory，其余类型（resource 等）直接拒绝 */

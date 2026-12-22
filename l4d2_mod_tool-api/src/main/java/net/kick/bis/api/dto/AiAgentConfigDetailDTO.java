@@ -37,6 +37,9 @@ public class AiAgentConfigDetailDTO {
     /** 是否已保存 API Key（不返回密钥明文） */
     private Boolean apiKeySet;
 
+    /** 提示词是否隐藏（YAML 智能体或继承自 YAML 提示词的智能体：详情中的 instruction 为脱敏占位） */
+    private Boolean promptHidden;
+
     /** 脱敏后的完整配置：module.aiApi.apiKey 恒为 null */
     private AiAgentConfigDTO config;
 }

@@ -146,8 +146,11 @@ import net.kick.bis.domain.workshop.model.valobj.WorkshopUpdateResult;
 import net.kick.bis.infrastructure.dao.ProblemScanJsonMigration;
 import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
 /**
  * GraalVM Native Image 反射提示。
@@ -167,6 +170,7 @@ import org.springframework.context.annotation.Configuration;
 // TODO(重构): 反射登记清单需要人工与各 Converter/Store 的模型保持同步，新增模型时漏登记在 native 下只会静默读空；
 // 建议改为在每个 Converter 上加 @RegisterReflectionForBinding，或加一个覆盖性测试。
 @Configuration(proxyBeanMethods = false)
+@ImportRuntimeHints(NativeHintsConfig.AgentResourceHints.class)
 @RegisterReflectionForBinding({
         // ===== Jackson 持久化 / 旧 JSON 迁移 =====
         Config.class,
@@ -384,4 +388,20 @@ import org.springframework.context.annotation.Configuration;
         UpdateProgressDTO.class,
 })
 public class NativeHintsConfig {
+
+    /**
+     * classpath:agent/ 下的 YAML 智能体种子与技能资源必须显式登记进原生镜像。
+     *
+     * <p>Spring AOT 只会自动包含 application*.yml 等配置，不会包含业务目录里的 YAML；
+     * 而 {@code spring.config.import: optional:classpath:agent/...} 在找不到资源时静默跳过，
+     * 导致 native 版首次启动空库时没有任何初始智能体。用通配符登记整个 agent 目录，
+     * 后续新增的 YAML 智能体或 agent/skills 资源也会自动打进镜像。
+     */
+    static class AgentResourceHints implements RuntimeHintsRegistrar {
+
+        @Override
+        public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+            hints.resources().registerPattern("agent/**");
+        }
+    }
 }

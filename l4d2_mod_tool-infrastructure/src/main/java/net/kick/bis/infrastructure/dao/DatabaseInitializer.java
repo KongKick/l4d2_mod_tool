@@ -323,6 +323,7 @@ public class DatabaseInitializer implements ApplicationRunner {
                     mcp_overridden BIT NOT NULL DEFAULT 0,     -- YAML 同步时是否保留用户自定义的 MCP 列表
                     skill_overridden BIT NOT NULL DEFAULT 0,   -- YAML 同步时是否保留用户自定义的技能列表
                     model_overridden BIT NOT NULL DEFAULT 0,   -- YAML 同步时是否保留用户自定义的模型接入配置
+                    prompt_hidden BIT NOT NULL DEFAULT 0,      -- 提示词是否隐藏（继承自 YAML 提示词的自定义配置仍脱敏）
                     create_time TEXT,                    -- 创建时间（ISO-8601）
                     update_time TEXT,                    -- 最后更新时间（ISO-8601）
                     deleted BIT NOT NULL DEFAULT 0       -- 逻辑删除：0 未删除，1 已删除
@@ -359,6 +360,7 @@ public class DatabaseInitializer implements ApplicationRunner {
         ensureColumn("ai_agent_config", "mcp_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "skill_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "model_overridden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "prompt_hidden", "BIT NOT NULL DEFAULT 0");
     }
 
     /** 业务时间列：与审计列同形但语义不同，早期版本曾误当作旧审计列删除，这里保证存在 */

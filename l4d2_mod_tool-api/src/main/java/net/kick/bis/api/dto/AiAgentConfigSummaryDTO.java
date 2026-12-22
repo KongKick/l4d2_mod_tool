@@ -23,6 +23,9 @@ public class AiAgentConfigSummaryDTO {
     /** 配置来源：YAML（只读）/ CUSTOM（可编辑） */
     private String source;
 
+    /** 提示词是否隐藏（YAML 智能体或继承自隐藏提示词的智能体） */
+    private Boolean promptHidden;
+
     /** 模型名称 */
     private String model;
 

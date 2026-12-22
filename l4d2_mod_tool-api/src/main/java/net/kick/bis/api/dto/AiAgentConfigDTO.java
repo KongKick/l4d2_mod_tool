@@ -125,6 +125,11 @@ public class AiAgentConfigDTO {
             private String instruction;
             private String description;
             private String outputKey;
+            /**
+             * 该子智能体的提示词是否隐藏（来自 YAML 或继承隐藏来源）。
+             * 为 true 时详情中的 instruction 只返回脱敏占位，保存时由服务端按原提示词回填；新增子智能体为 false。
+             */
+            private Boolean promptHidden;
         }
 
         @Data

@@ -50,6 +50,9 @@ public class AiAgentAutoConfig implements ApplicationListener<ApplicationReadyEv
         }
         try {
             Map<String, AiAgentConfigTableVO> tables = aiAgentAutoConfigProperties.getTables();
+            if (tables == null || tables.isEmpty()) {
+                log.warn("AI Agent 已启用，但未读取到任何 YAML 智能体种子（请检查 classpath:agent/*.yaml 是否存在，native 镜像还需登记资源）");
+            }
             aiAgentConfigService.bootstrap(tables);
         } catch (Exception e) {
             // bootstrap 内部已按智能体隔离异常，这里仅兜底极端情况，避免拖垮应用启动

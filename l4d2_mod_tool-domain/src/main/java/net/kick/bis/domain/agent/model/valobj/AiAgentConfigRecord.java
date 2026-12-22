@@ -43,4 +43,7 @@ public class AiAgentConfigRecord {
 
     /** 模型接入（Base URL / API Key / 路径 / 模型名称）是否被用户自定义过：YAML 重新同步时整体保留 */
     private Boolean modelOverridden;
+
+    /** 提示词是否隐藏：继承自 YAML 提示词的自定义配置保存后仍不向页面展示 instruction 明文 */
+    private Boolean promptHidden;
 }
