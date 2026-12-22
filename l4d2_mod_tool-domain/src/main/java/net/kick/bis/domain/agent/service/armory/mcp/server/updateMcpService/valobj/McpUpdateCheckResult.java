@@ -23,7 +23,7 @@ public class McpUpdateCheckResult {
     private String state;
     /** 状态中文描述 */
     private String stateDesc;
-    /** 最新 Release 版本号（如 v0.4.6）；pending/error 时为 null */
+    /** 最新 Release 版本号（如 v1.0.0）；pending/error 时为 null */
     private String latestVersion;
     /** Release 页面地址 */
     private String releaseUrl;
