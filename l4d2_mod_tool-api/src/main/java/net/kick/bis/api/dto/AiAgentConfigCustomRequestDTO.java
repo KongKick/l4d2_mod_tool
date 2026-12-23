@@ -35,6 +35,12 @@ public class AiAgentConfigCustomRequestDTO {
     /** 模型名称；为 null 时保持不变 */
     private String model;
 
+    /** 引用的模型配置主表 ID；非 null 时切换到模型配置库的指定主表 */
+    private Long modelProviderId;
+
+    /** true 表示解除模型配置库引用，切换回手动填写模式 */
+    private Boolean clearModelProvider;
+
     /** 完整 MCP 列表（包含 local / sse / streamableHttp / stdio）；非 null 时参与对比和保存 */
     private List<AiAgentConfigDTO.Module.ChatModel.ToolMcp> toolMcpList;
 

@@ -35,6 +35,14 @@ public interface IAiAgentConfigRepository {
     AiAgentConfigRecord findByAgentId(String agentId);
 
     /**
+     * 查询引用了指定模型配置主表的所有智能体配置（含禁用配置，供引用检查与批量重新应用）。
+     *
+     * @param modelProviderId 模型配置主表 ID
+     * @return 按 agent_id 升序排列的原始配置记录（未解析模型库快照）
+     */
+    List<AiAgentConfigRecord> findByModelProviderId(Long modelProviderId);
+
+    /**
      * 判断配置表是否没有有效记录（用于 YAML 种子首次导入）。
      *
      * @return true 表示没有可读取的配置

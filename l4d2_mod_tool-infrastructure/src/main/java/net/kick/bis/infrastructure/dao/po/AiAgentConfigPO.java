@@ -59,6 +59,9 @@ public class AiAgentConfigPO {
     /** 模型名称 */
     private String model;
 
+    /** 引用的模型配置主表 ID；null 表示手动填写模式 */
+    private Long modelProviderId;
+
     /** 非敏感完整配置 JSON：appName、agents、toolMcpList、skillList、agentWorkflows、runner */
     private String configJson;
 

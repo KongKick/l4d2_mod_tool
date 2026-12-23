@@ -159,6 +159,8 @@ public class AiAgentConfigController implements IAiAgentConfigApi {
                 .completionsPath(requestDTO.getCompletionsPath())
                 .embeddingsPath(requestDTO.getEmbeddingsPath())
                 .model(requestDTO.getModel())
+                .modelProviderId(requestDTO.getModelProviderId())
+                .clearModelProvider(requestDTO.getClearModelProvider())
                 .toolMcpList(dtoConverter.toToolMcpVOList(requestDTO.getToolMcpList()))
                 .skillList(dtoConverter.toSkillVOList(requestDTO.getSkillList()))
                 .expectedRevision(requestDTO.getExpectedRevision())

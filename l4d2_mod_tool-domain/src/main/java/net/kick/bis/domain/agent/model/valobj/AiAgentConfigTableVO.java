@@ -104,6 +104,11 @@ public class AiAgentConfigTableVO {
         @Data
         public static class AiApi{
             /**
+             * 引用的模型配置主表 ID；null 表示手动填写模式
+             */
+            private Long modelProviderId;
+
+            /**
              * ai模型访问地址
              */
             private String baseUrl;

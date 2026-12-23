@@ -60,6 +60,25 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
     }
 
     @Override
+    public List<AiAgentConfigRecord> findByModelProviderId(Long modelProviderId) {
+        if (modelProviderId == null) {
+            return List.of();
+        }
+        List<AiAgentConfigPO> rows = aiAgentConfigMapper.selectList(
+                new QueryWrapper<AiAgentConfigPO>()
+                        .eq("model_provider_id", modelProviderId)
+                        .orderByAsc("agent_id"));
+        List<AiAgentConfigRecord> result = new ArrayList<>(rows.size());
+        for (AiAgentConfigPO po : rows) {
+            AiAgentConfigRecord record = toRecord(po);
+            if (record != null) {
+                result.add(record);
+            }
+        }
+        return result;
+    }
+
+    @Override
     public boolean isEmpty() {
         return aiAgentConfigMapper.selectCount(null) == 0;
     }
@@ -82,10 +101,12 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
                 .agentDesc(agent == null ? null : agent.getAgentDesc())
                 .enabled(Boolean.TRUE.equals(config.getIsEnabled()))
                 .baseUrl(aiApi == null ? null : aiApi.getBaseUrl())
-                .apiKey(aiApi == null ? null : aiApi.getApiKey())
+                // 引用模型配置库时密钥只存主表，智能体表不再保存副本，避免两处不一致
+                .apiKey(aiApi == null || aiApi.getModelProviderId() != null ? null : aiApi.getApiKey())
                 .completionsPath(aiApi == null ? null : aiApi.getCompletionsPath())
                 .embeddingsPath(aiApi == null ? null : aiApi.getEmbeddingsPath())
                 .model(chatModel == null ? null : chatModel.getModel())
+                .modelProviderId(aiApi == null ? null : aiApi.getModelProviderId())
                 .configJson(writeConfigJson(config))
                 .revision(record.getRevision() == null ? 1 : record.getRevision())
                 .nameOverridden(Boolean.TRUE.equals(record.getNameOverridden()))
@@ -118,6 +139,7 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
                 JsonNode aiApi = moduleNode.get("aiApi");
                 if (aiApi instanceof ObjectNode aiApiNode) {
                     aiApiNode.putNull("apiKey");
+                    aiApiNode.putNull("modelProviderId");
                 }
             }
             return objectMapper.writeValueAsString(root);
@@ -162,6 +184,7 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
             aiApi = new AiAgentConfigTableVO.Module.AiApi();
             module.setAiApi(aiApi);
         }
+        aiApi.setModelProviderId(po.getModelProviderId());
         aiApi.setBaseUrl(po.getBaseUrl());
         aiApi.setApiKey(po.getApiKey());
         aiApi.setCompletionsPath(po.getCompletionsPath());

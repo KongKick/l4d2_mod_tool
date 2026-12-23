@@ -40,6 +40,12 @@ public class AiAgentConfigCustomUpdate {
     /** 模型名称；null 表示不修改 */
     private String model;
 
+    /** 引用的模型配置主表 ID；非 null 表示切换到模型配置库 */
+    private Long modelProviderId;
+
+    /** true 表示解除模型配置库绑定，切换回手动填写模式 */
+    private Boolean clearModelProvider;
+
     /** 完整 MCP 列表；null 表示不修改 */
     private List<AiAgentConfigTableVO.Module.ChatModel.ToolMcp> toolMcpList;
 

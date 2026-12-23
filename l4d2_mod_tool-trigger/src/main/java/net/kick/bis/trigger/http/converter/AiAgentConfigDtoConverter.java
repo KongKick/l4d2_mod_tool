@@ -193,6 +193,7 @@ public class AiAgentConfigDtoConverter {
         AiAgentConfigDTO.Module moduleDTO = new AiAgentConfigDTO.Module();
         if (module.getAiApi() != null) {
             AiAgentConfigDTO.Module.AiApi aiApi = new AiAgentConfigDTO.Module.AiApi();
+            aiApi.setModelProviderId(module.getAiApi().getModelProviderId());
             aiApi.setBaseUrl(module.getAiApi().getBaseUrl());
             aiApi.setApiKey(null);
             aiApi.setCompletionsPath(module.getAiApi().getCompletionsPath());
@@ -241,6 +242,7 @@ public class AiAgentConfigDtoConverter {
         AiAgentConfigTableVO.Module module = new AiAgentConfigTableVO.Module();
         if (moduleDTO.getAiApi() != null) {
             AiAgentConfigTableVO.Module.AiApi aiApi = new AiAgentConfigTableVO.Module.AiApi();
+            aiApi.setModelProviderId(moduleDTO.getAiApi().getModelProviderId());
             aiApi.setBaseUrl(moduleDTO.getAiApi().getBaseUrl());
             aiApi.setApiKey(null);
             aiApi.setCompletionsPath(moduleDTO.getAiApi().getCompletionsPath());

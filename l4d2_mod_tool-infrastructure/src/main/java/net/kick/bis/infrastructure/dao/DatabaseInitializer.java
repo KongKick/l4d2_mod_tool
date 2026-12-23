@@ -27,7 +27,7 @@ import java.util.Map;
 @Order(0)
 public class DatabaseInitializer implements ApplicationRunner {
 
-    private static final int SCHEMA_VERSION = 21;
+    private static final int SCHEMA_VERSION = 22;
 
     private static final List<String> TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
@@ -51,7 +51,8 @@ public class DatabaseInitializer implements ApplicationRunner {
     private static final List<String> ALL_TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config");
+            "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config",
+            "ai_model_provider", "ai_model");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -315,7 +316,8 @@ public class DatabaseInitializer implements ApplicationRunner {
                     api_key TEXT,                        -- 模型接口密钥（单独存储，不写入 config_json）
                     completions_path TEXT,               -- 对话补全接口路径
                     embeddings_path TEXT,                -- 向量接口路径
-                    model TEXT,                          -- 模型名称
+                    model TEXT,                          -- 模型名称（引用模型配置库时为子表 model_name）
+                    model_provider_id INTEGER,           -- 引用的模型配置主表 ID；NULL 表示手动填写模式
                     config_json TEXT,                    -- 非敏感完整配置 JSON（智能体、工具、工作流、运行器）
                     revision INTEGER NOT NULL DEFAULT 1, -- 配置版本号，每次成功保存 +1
                     name_overridden BIT NOT NULL DEFAULT 0,    -- YAML 同步时是否保留下用户在界面改过的展示名称
@@ -327,6 +329,30 @@ public class DatabaseInitializer implements ApplicationRunner {
                     create_time TEXT,                    -- 创建时间（ISO-8601）
                     update_time TEXT,                    -- 最后更新时间（ISO-8601）
                     deleted BIT NOT NULL DEFAULT 0       -- 逻辑删除：0 未删除，1 已删除
+                )
+                """);
+        jdbcTemplate.execute("""
+                -- 模型配置主表：一行对应一组 URL + API Key + 接口路径，可被多个模型与智能体引用
+                CREATE TABLE IF NOT EXISTS ai_model_provider (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, -- 主表自增 ID
+                    name TEXT NOT NULL,                   -- 配置名称（用户可见）
+                    base_url TEXT NOT NULL,               -- 模型接口 Base URL（OpenAI 兼容）
+                    api_key TEXT,                         -- 模型接口密钥；接口永不返回明文，仅返回 apiKeySet
+                    completions_path TEXT NOT NULL DEFAULT 'v1/chat/completions', -- 对话补全路径
+                    embeddings_path TEXT NOT NULL DEFAULT 'v1/embeddings',        -- 向量接口路径
+                    create_time TEXT,                     -- 创建时间（ISO-8601）
+                    update_time TEXT                      -- 最后更新时间（ISO-8601）
+                )
+                """);
+        jdbcTemplate.execute("""
+                -- 模型配置子表：一行对应主表下的一个模型 ID，与 ai_model_provider 一对多
+                CREATE TABLE IF NOT EXISTS ai_model (
+                    provider_id INTEGER NOT NULL,         -- 所属主表 ai_model_provider.id
+                    model_name TEXT NOT NULL,             -- 模型 ID（同时作为请求里的 model 字段）
+                    create_time TEXT,                     -- 创建时间（ISO-8601）
+                    update_time TEXT,                     -- 最后更新时间（ISO-8601）
+                    PRIMARY KEY (provider_id, model_name),
+                    FOREIGN KEY (provider_id) REFERENCES ai_model_provider(id) ON DELETE CASCADE
                 )
                 """);
         jdbcTemplate.execute("""
@@ -361,6 +387,7 @@ public class DatabaseInitializer implements ApplicationRunner {
         ensureColumn("ai_agent_config", "skill_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "model_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "prompt_hidden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "model_provider_id", "INTEGER");
     }
 
     /** 业务时间列：与审计列同形但语义不同，早期版本曾误当作旧审计列删除，这里保证存在 */

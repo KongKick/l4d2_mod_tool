@@ -35,11 +35,11 @@ public interface AiAgentConfigMapper extends BaseMapper<AiAgentConfigPO> {
      */
     @Insert("""
             INSERT INTO ai_agent_config (agent_id, agent_name, agent_desc, enabled, base_url, api_key,
-                                         completions_path, embeddings_path, model, config_json, revision,
+                                         completions_path, embeddings_path, model, model_provider_id, config_json, revision,
                                          name_overridden, enabled_overridden, mcp_overridden, skill_overridden, model_overridden,
                                          prompt_hidden, create_time, update_time, deleted)
             VALUES (#{agentId}, #{agentName}, #{agentDesc}, #{enabled}, #{baseUrl}, #{apiKey},
-                    #{completionsPath}, #{embeddingsPath}, #{model}, #{configJson}, #{revision},
+                    #{completionsPath}, #{embeddingsPath}, #{model}, #{modelProviderId}, #{configJson}, #{revision},
                     #{nameOverridden}, #{enabledOverridden}, #{mcpOverridden}, #{skillOverridden}, #{modelOverridden},
                     #{promptHidden}, #{createTime}, #{updateTime}, 0)
             ON CONFLICT(agent_id) DO UPDATE SET
@@ -51,6 +51,7 @@ public interface AiAgentConfigMapper extends BaseMapper<AiAgentConfigPO> {
                 completions_path = excluded.completions_path,
                 embeddings_path = excluded.embeddings_path,
                 model = excluded.model,
+                model_provider_id = excluded.model_provider_id,
                 config_json = excluded.config_json,
                 revision = excluded.revision,
                 name_overridden = excluded.name_overridden,

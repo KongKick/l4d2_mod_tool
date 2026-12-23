@@ -96,6 +96,16 @@ public interface IAiAgentConfigService {
     AiAgentConfigRecord applySaved(String agentId);
 
     /**
+     * 模型配置库变更后，重新应用所有引用该主表且处于启用状态的智能体。
+     *
+     * <p>逐个应用，单个失败不回滚已保存的模型配置，也不向调用方抛出；失败说明随返回值交给界面提示。
+     *
+     * @param modelProviderId 模型配置主表 ID
+     * @return 失败说明列表（格式：agentId 名称：错误原因）；全部成功或没有引用时为空列表
+     */
+    List<String> reapplyByModelProvider(Long modelProviderId);
+
+    /**
      * 切换已保存配置的启用状态（YAML 配置与自定义配置均可用）。只改启用标记，不修改其他配置内容。
      * 启用时校验并装配，成功后才落库并替换运行态；禁用时落库并移除运行态。
      *

@@ -11,11 +11,13 @@ package net.kick.bis.domain.agent.service.config;
 
 import lombok.extern.slf4j.Slf4j;
 import net.kick.bis.domain.agent.adapter.repository.IAiAgentConfigRepository;
+import net.kick.bis.domain.agent.adapter.repository.IAiModelProviderRepository;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigCustomUpdate;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigRecord;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiModelProvider;
 import net.kick.bis.domain.agent.service.IAiAgentConfigService;
 import net.kick.bis.domain.agent.service.IArmoryService;
 import net.kick.bis.domain.agent.service.runtime.AgentRuntimeRegistry;
@@ -47,6 +49,9 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
 
     @Autowired
     private IAiAgentConfigRepository configRepository;
+
+    @Autowired
+    private IAiModelProviderRepository modelProviderRepository;
 
     @Autowired
     private AiAgentConfigValidator configValidator;
@@ -86,7 +91,11 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
 
     @Override
     public AiAgentConfigRecord getConfig(String agentId) {
-        return configRepository.findByAgentId(agentId);
+        AiAgentConfigRecord record = configRepository.findByAgentId(agentId);
+        if (record != null) {
+            resolveModelBinding(record);
+        }
+        return record;
     }
 
     @Override
@@ -165,8 +174,6 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                 throw new IllegalArgumentException("缺少模型接口配置");
             }
 
-            String existingKey = existing == null ? null : extractApiKey(existing.getConfig());
-
             // 隐藏提示词的继承：前端只提交脱敏占位，真实提示词由服务端按来源配置回填，不能经由接口暴露
             boolean promptHidden = false;
             if (existing == null && StringUtils.isNotBlank(inheritFromAgentId)) {
@@ -186,14 +193,35 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             }
 
             String effectiveKey;
-            if (Boolean.TRUE.equals(clearApiKey)) {
-                effectiveKey = null;
-            } else if (StringUtils.isNotBlank(newApiKey)) {
-                effectiveKey = newApiKey.trim();
+            Long submittedProviderId = aiApi.getModelProviderId();
+            if (submittedProviderId != null) {
+                AiModelProvider provider = requireProvider(submittedProviderId);
+                AiAgentConfigTableVO.Module.ChatModel chatModel = submittedConfig.getModule().getChatModel();
+                String modelName = chatModel == null ? null : StringUtils.trimToNull(chatModel.getModel());
+                if (modelName == null) {
+                    throw new IllegalArgumentException("模型名称不能为空");
+                }
+                if (provider.getModels() == null || !provider.getModels().contains(modelName)) {
+                    throw new IllegalArgumentException("模型供应商「" + provider.getName() + "」中不存在模型：" + modelName);
+                }
+                chatModel.setModel(modelName);
+                aiApi.setModelProviderId(provider.getId());
+                aiApi.setBaseUrl(provider.getBaseUrl());
+                aiApi.setCompletionsPath(provider.getCompletionsPath());
+                aiApi.setEmbeddingsPath(provider.getEmbeddingsPath());
+                effectiveKey = provider.getApiKey();
+                aiApi.setApiKey(effectiveKey);
             } else {
-                effectiveKey = existingKey;
+                String existingKey = existing == null ? null : extractApiKey(existing.getConfig());
+                if (Boolean.TRUE.equals(clearApiKey)) {
+                    effectiveKey = null;
+                } else if (StringUtils.isNotBlank(newApiKey)) {
+                    effectiveKey = newApiKey.trim();
+                } else {
+                    effectiveKey = existingKey;
+                }
+                aiApi.setApiKey(effectiveKey);
             }
-            aiApi.setApiKey(effectiveKey);
 
             configValidator.validate(submittedConfig, effectiveKey);
 
@@ -241,6 +269,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             if (record == null || record.getConfig() == null) {
                 throw new IllegalArgumentException("智能体配置不存在：" + agentId);
             }
+            resolveModelBinding(record);
             int revision = record.getRevision() == null ? 1 : record.getRevision();
             AiAgentConfigTableVO config = record.getConfig();
             if (!Boolean.TRUE.equals(config.getIsEnabled())) {
@@ -281,6 +310,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             if (record == null || record.getConfig() == null) {
                 throw new IllegalArgumentException("智能体配置不存在：" + agentId);
             }
+            resolveModelBinding(record);
             int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
             if (expectedRevision != null && expectedRevision != currentRevision) {
                 throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
@@ -334,6 +364,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
                 throw new IllegalArgumentException("智能体配置不存在：" + agentId);
             }
+            resolveModelBinding(record);
             int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
             if (expectedRevision != null && expectedRevision != currentRevision) {
                 throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
@@ -396,6 +427,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
                 throw new IllegalArgumentException("智能体配置不存在：" + agentId);
             }
+            resolveModelBinding(record);
             int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
             if (update.getExpectedRevision() != null && update.getExpectedRevision() != currentRevision) {
                 throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
@@ -437,41 +469,104 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                 }
             }
 
-            // 模型接入：Base URL / API Key / Completions 路径 / Embeddings 路径 / 模型名称
-            if (update.getBaseUrl() != null && !Objects.equals(update.getBaseUrl(), aiApi.getBaseUrl())) {
-                aiApi.setBaseUrl(update.getBaseUrl());
-                modelOverridden = true;
-                changed = true;
-            }
-            if (update.getCompletionsPath() != null
-                    && !Objects.equals(update.getCompletionsPath(), aiApi.getCompletionsPath())) {
-                aiApi.setCompletionsPath(update.getCompletionsPath());
-                modelOverridden = true;
-                changed = true;
-            }
-            if (update.getEmbeddingsPath() != null
-                    && !Objects.equals(update.getEmbeddingsPath(), aiApi.getEmbeddingsPath())) {
-                aiApi.setEmbeddingsPath(update.getEmbeddingsPath());
-                modelOverridden = true;
-                changed = true;
-            }
-            if (update.getModel() != null && !Objects.equals(update.getModel(), chatModel.getModel())) {
-                chatModel.setModel(update.getModel());
-                modelOverridden = true;
-                changed = true;
-            }
-            if (Boolean.TRUE.equals(update.getClearApiKey())) {
-                if (aiApi.getApiKey() != null) {
+            // 模型接入：支持“从模型供应商库选择”与“手动填写”两种模式
+            boolean providerHandled = false;
+            boolean clearModelProvider = Boolean.TRUE.equals(update.getClearModelProvider());
+            Long nextProviderId = update.getModelProviderId();
+            if (clearModelProvider) {
+                if (aiApi.getModelProviderId() != null) {
+                    aiApi.setModelProviderId(null);
+                    // 绑定模型库时密钥只有主表有，解除绑定后必须由用户重新输入，避免把主表密钥偷偷落回智能体
                     aiApi.setApiKey(null);
                     modelOverridden = true;
                     changed = true;
                 }
-            } else if (StringUtils.isNotBlank(update.getApiKey())) {
-                String nextKey = update.getApiKey().trim();
-                if (!Objects.equals(nextKey, aiApi.getApiKey())) {
-                    aiApi.setApiKey(nextKey);
+            } else if (nextProviderId != null) {
+                String targetModel = StringUtils.trimToNull(update.getModel());
+                if (targetModel == null) {
+                    targetModel = StringUtils.trimToNull(chatModel.getModel());
+                }
+                if (targetModel == null) {
+                    throw new IllegalArgumentException("模型名称不能为空");
+                }
+                AiModelProvider provider = requireProvider(nextProviderId);
+                if (provider.getModels() == null || !provider.getModels().contains(targetModel)) {
+                    throw new IllegalArgumentException("模型供应商「" + provider.getName() + "」中不存在模型：" + targetModel);
+                }
+                boolean providerChanged = !Objects.equals(aiApi.getModelProviderId(), nextProviderId)
+                        || !Objects.equals(chatModel.getModel(), targetModel)
+                        || !Objects.equals(aiApi.getBaseUrl(), provider.getBaseUrl())
+                        || !Objects.equals(aiApi.getApiKey(), provider.getApiKey())
+                        || !Objects.equals(aiApi.getCompletionsPath(), provider.getCompletionsPath())
+                        || !Objects.equals(aiApi.getEmbeddingsPath(), provider.getEmbeddingsPath());
+                aiApi.setModelProviderId(nextProviderId);
+                chatModel.setModel(targetModel);
+                aiApi.setBaseUrl(provider.getBaseUrl());
+                aiApi.setApiKey(provider.getApiKey());
+                aiApi.setCompletionsPath(provider.getCompletionsPath());
+                aiApi.setEmbeddingsPath(provider.getEmbeddingsPath());
+                if (providerChanged) {
                     modelOverridden = true;
                     changed = true;
+                }
+                providerHandled = true;
+            } else if (aiApi.getModelProviderId() != null) {
+                // 已绑定模型库但请求没有显式清除：只允许在同一主表内切换模型，其余手动字段不生效
+                String requestedModel = StringUtils.trimToNull(update.getModel());
+                if (requestedModel != null && !Objects.equals(requestedModel, chatModel.getModel())) {
+                    Long currentProviderId = aiApi.getModelProviderId();
+                    AiModelProvider provider = requireProvider(currentProviderId);
+                    if (provider.getModels() == null || !provider.getModels().contains(requestedModel)) {
+                        throw new IllegalArgumentException("模型供应商「" + provider.getName() + "」中不存在模型：" + requestedModel);
+                    }
+                    chatModel.setModel(requestedModel);
+                    aiApi.setBaseUrl(provider.getBaseUrl());
+                    aiApi.setApiKey(provider.getApiKey());
+                    aiApi.setCompletionsPath(provider.getCompletionsPath());
+                    aiApi.setEmbeddingsPath(provider.getEmbeddingsPath());
+                    modelOverridden = true;
+                    changed = true;
+                }
+                providerHandled = true;
+            }
+
+            // 手动填写 / YAML 旧覆盖逻辑（绑定模型库时跳过，避免绕过主表覆盖 URL/Key/路径）
+            if (!providerHandled) {
+                if (update.getBaseUrl() != null && !Objects.equals(update.getBaseUrl(), aiApi.getBaseUrl())) {
+                    aiApi.setBaseUrl(update.getBaseUrl());
+                    modelOverridden = true;
+                    changed = true;
+                }
+                if (update.getCompletionsPath() != null
+                        && !Objects.equals(update.getCompletionsPath(), aiApi.getCompletionsPath())) {
+                    aiApi.setCompletionsPath(update.getCompletionsPath());
+                    modelOverridden = true;
+                    changed = true;
+                }
+                if (update.getEmbeddingsPath() != null
+                        && !Objects.equals(update.getEmbeddingsPath(), aiApi.getEmbeddingsPath())) {
+                    aiApi.setEmbeddingsPath(update.getEmbeddingsPath());
+                    modelOverridden = true;
+                    changed = true;
+                }
+                if (update.getModel() != null && !Objects.equals(update.getModel(), chatModel.getModel())) {
+                    chatModel.setModel(update.getModel());
+                    modelOverridden = true;
+                    changed = true;
+                }
+                if (Boolean.TRUE.equals(update.getClearApiKey())) {
+                    if (aiApi.getApiKey() != null) {
+                        aiApi.setApiKey(null);
+                        modelOverridden = true;
+                        changed = true;
+                    }
+                } else if (StringUtils.isNotBlank(update.getApiKey())) {
+                    String nextKey = update.getApiKey().trim();
+                    if (!Objects.equals(nextKey, aiApi.getApiKey())) {
+                        aiApi.setApiKey(nextKey);
+                        modelOverridden = true;
+                        changed = true;
+                    }
                 }
             }
 
@@ -553,6 +648,74 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
         }
     }
 
+    @Override
+    public List<String> reapplyByModelProvider(Long modelProviderId) {
+        List<String> warnings = new ArrayList<>();
+        if (modelProviderId == null) {
+            return warnings;
+        }
+        List<AiAgentConfigRecord> records = configRepository.findByModelProviderId(modelProviderId);
+        if (records == null || records.isEmpty()) {
+            return warnings;
+        }
+        for (AiAgentConfigRecord record : records) {
+            if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
+                continue;
+            }
+            AiAgentConfigTableVO config = record.getConfig();
+            String agentId = StringUtils.trimToNull(config.getAgent().getAgentId());
+            if (agentId == null || !Boolean.TRUE.equals(config.getIsEnabled())) {
+                continue;
+            }
+            try {
+                applySaved(agentId);
+            } catch (Exception e) {
+                String agentName = StringUtils.trimToNull(config.getAgent().getAgentName());
+                String label = agentName == null ? agentId : agentId + " " + agentName;
+                warnings.add(label + "：" + describeError(e));
+                log.warn("模型供应商变更后重新应用智能体失败：providerId={}, agentId={}, error={}",
+                        modelProviderId, agentId, describeError(e));
+            }
+        }
+        return warnings;
+    }
+
+    /** 把模型库引用（主表 URL / Key / 路径 + 子表模型名）解析到配置中；手动模式原样返回 */
+    private void resolveModelBinding(AiAgentConfigRecord record) {
+        if (record == null || record.getConfig() == null) {
+            return;
+        }
+        AiAgentConfigTableVO config = record.getConfig();
+        AiAgentConfigTableVO.Module module = config.getModule();
+        AiAgentConfigTableVO.Module.AiApi aiApi = module == null ? null : module.getAiApi();
+        if (aiApi == null || aiApi.getModelProviderId() == null) {
+            return;
+        }
+        AiModelProvider provider = requireProvider(aiApi.getModelProviderId());
+        AiAgentConfigTableVO.Module.ChatModel chatModel = module.getChatModel();
+        String modelName = chatModel == null ? null : StringUtils.trimToNull(chatModel.getModel());
+        if (modelName == null || provider.getModels() == null || !provider.getModels().contains(modelName)) {
+            throw new IllegalArgumentException("模型供应商「" + provider.getName() + "」中不存在模型："
+                    + (modelName == null ? "（未指定）" : modelName));
+        }
+        chatModel.setModel(modelName);
+        aiApi.setBaseUrl(provider.getBaseUrl());
+        aiApi.setApiKey(provider.getApiKey());
+        aiApi.setCompletionsPath(provider.getCompletionsPath());
+        aiApi.setEmbeddingsPath(provider.getEmbeddingsPath());
+    }
+
+    private AiModelProvider requireProvider(Long providerId) {
+        if (providerId == null) {
+            throw new IllegalArgumentException("模型供应商 ID 不能为空");
+        }
+        AiModelProvider provider = modelProviderRepository.findById(providerId);
+        if (provider == null) {
+            throw new IllegalArgumentException("引用的模型供应商不存在：" + providerId);
+        }
+        return provider;
+    }
+
     /** 启动时逐个应用数据库配置：单个失败只记录 FAILED 运行态，不向上抛出 */
     private void applyAllOnStartup() {
         List<AiAgentConfigRecord> records;
@@ -579,6 +742,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                     runtimeRegistry.remove(agentId);
                     continue;
                 }
+                resolveModelBinding(record);
                 configValidator.validate(config, extractApiKey(config));
                 AiAgentRegisterVO register = armoryService.assembleAgent(config);
                 runtimeRegistry.put(AiAgentRuntime.ready(register, revision));
@@ -644,6 +808,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                     boolean keepMcp = Boolean.TRUE.equals(existing.getMcpOverridden());
                     boolean keepSkill = Boolean.TRUE.equals(existing.getSkillOverridden());
                     boolean keepModel = Boolean.TRUE.equals(existing.getModelOverridden());
+                    resolveModelBinding(existing);
                     AiAgentConfigTableVO existingConfig = existing.getConfig();
                     if (keepName && existingConfig != null && existingConfig.getAgent() != null
                             && StringUtils.isNotBlank(existingConfig.getAgent().getAgentName())) {
@@ -847,6 +1012,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                 targetAiApi = new AiAgentConfigTableVO.Module.AiApi();
                 target.getModule().setAiApi(targetAiApi);
             }
+            targetAiApi.setModelProviderId(sourceAiApi.getModelProviderId());
             targetAiApi.setBaseUrl(sourceAiApi.getBaseUrl());
             targetAiApi.setApiKey(sourceAiApi.getApiKey());
             targetAiApi.setCompletionsPath(sourceAiApi.getCompletionsPath());
