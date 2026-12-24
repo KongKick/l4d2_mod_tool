@@ -30,8 +30,10 @@ import net.kick.bis.domain.agent.model.entity.ChatCommandEntity;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntimeStatus;
+import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
+import net.kick.bis.domain.agent.model.valobj.ChatRewindMode;
 import net.kick.bis.domain.agent.service.IChatService;
 import net.kick.bis.domain.agent.service.runtime.AgentRuntimeRegistry;
 import net.kick.bis.types.enums.ResponseCode;
@@ -42,16 +44,18 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 会话服务实现：基于 ADK Runner（会话服务 = SqliteSessionService）创建会话并转发消息，
- * 支持纯文本与流式两种调用方式，以及会话历史管理（列表 / 轮次 / 重命名 / 逻辑删除）。
+ * 支持纯文本与流式两种调用方式，以及会话历史管理（列表 / 轮次 / 重命名 / 逻辑删除 / 回滚）。
  *
- * <p>职责边界：负责会话归属校验、消息组装、轮次投影落库，推理执行完全委托给 ADK Runner。
+ * <p>职责边界：负责会话归属校验、消息组装、轮次投影落库、会话回滚编排，推理执行完全委托给 ADK Runner。
  * <p>生命周期：Spring 单例（@Service）。
- * <p>线程安全：无可变实例状态；并发控制依赖会话表的 version 乐观锁（SqliteSessionService 内 CAS）。
- * <p>可变状态：无（会话与轮次均在 SQLite 中）。
+ * <p>线程安全：activeSessions 是会话级互斥表（同一 sessionId 同时只允许一轮生成或一次回滚）；
+ * 跨进程/写库一致性仍由会话表 version 乐观锁（SqliteSessionService 内 CAS）兜底。
+ * <p>可变状态：activeSessions（仅在会话流式生成期间有值，回合终结即移除）。
  */
 @Slf4j
 @Service
@@ -83,6 +87,13 @@ public class ChatService implements IChatService {
 
     @Autowired
     private IAiChatTurnRepository aiChatTurnRepository;
+
+    /**
+     * 会话级互斥表：key = sessionId，value 仅作占位。
+     * 流式回合在 Flowable.defer 订阅时 putIfAbsent，进入终态（完成/失败/取消）后在 finalizeTurn 中释放；
+     * 回滚 / 删除会话前先检查，避免与正在生成的回合交错写同一会话。
+     */
+    private final Map<String, Boolean> activeSessions = new ConcurrentHashMap<>();
 
     /**
      * 返回当前可用（READY）的智能体运行态列表，按 agentId 排序。
@@ -206,6 +217,9 @@ public class ChatService implements IChatService {
         if (StringUtils.isBlank(userId)) {
             throw new AppException(ResponseCode.PARAM_IS_NULL, "用户id为空");
         }
+        if (activeSessions.containsKey(sessionId)) {
+            throw new AppException(ResponseCode.SESSION_BUSY, "会话正在生成中，暂不能删除");
+        }
         AiChatSessionRecord record = aiChatSessionRepository.findById(sessionId);
         if (record == null) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "会话不存在或已删除");
@@ -216,6 +230,137 @@ public class ChatService implements IChatService {
         if (!aiChatSessionRepository.logicalDelete(sessionId)) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "会话不存在或已删除");
         }
+    }
+
+    /**
+     * 回滚某轮次对话（编辑重发 / 重新生成 / 回滚到此）。
+     *
+     * <p>核心是“截断点”的选择：
+     * <ul>
+     *   <li>EDIT / REGENERATE：保留 seq &lt; 目标轮次 user_seq 的事件，状态还原到目标轮次的 state_before_json，
+     *       逻辑删除目标轮次及之后的全部 turn；区别只在调用方随后发送的是“编辑后的文本”还是“原文本”；</li>
+     *   <li>ROLLBACK_TO：保留 seq ≤ 目标轮次 last_seq 的事件，状态还原到下一轮次的 state_before_json
+     *       （即目标轮次结束时的状态；目标轮是最后一轮时保持当前状态），逻辑删除目标轮次之后的 turn。</li>
+     * </ul>
+     *
+     * @param sessionId 会话 id
+     * @param userId    用户 id（需与会话归属一致）
+     * @param turnId    目标轮次 id
+     * @param mode      回滚模式
+     * @return 回滚结果（删除的事件数、轮次数、目标轮次用户提问文本）
+     * @throws AppException 参数为空、模式非法、会话不存在/无权、轮次不存在、会话正在生成中时抛出
+     * 副作用：同一事务内删事件、逻辑删轮次、回退会话状态并递增 version
+     */
+    @Override
+    public AiChatRewindResult rewindTurn(String sessionId, String userId, String turnId, ChatRewindMode mode) {
+        if (StringUtils.isBlank(sessionId)) {
+            throw new AppException(ResponseCode.PARAM_IS_NULL, "会话id为空");
+        }
+        if (StringUtils.isBlank(userId)) {
+            throw new AppException(ResponseCode.PARAM_IS_NULL, "用户id为空");
+        }
+        if (StringUtils.isBlank(turnId)) {
+            throw new AppException(ResponseCode.PARAM_IS_NULL, "轮次id为空");
+        }
+        if (mode == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "不支持的回滚模式");
+        }
+        // 会话正在流式生成时不允许回滚，避免“删事件”和“写事件”交错
+        if (activeSessions.containsKey(sessionId)) {
+            throw new AppException(ResponseCode.SESSION_BUSY, "会话正在生成中，暂不能回滚");
+        }
+        AiChatSessionRecord session = aiChatSessionRepository.findById(sessionId);
+        if (session == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "会话不存在或已删除");
+        }
+        if (StringUtils.isNotBlank(session.getUserId()) && !userId.equals(session.getUserId())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "无权操作该会话");
+        }
+        List<AiChatTurnRecord> turns = aiChatTurnRepository.listBySessionId(sessionId);
+        int targetIndex = -1;
+        AiChatTurnRecord target = null;
+        AiChatTurnRecord nextTurn = null;
+        // 使用 ListIterator 一次顺序扫描：既定位目标轮次，也顺手记录下一轮，
+        // 避免 LinkedList 下按索引访问（get(i) / get(targetIndex + 1)）产生额外遍历
+        ListIterator<AiChatTurnRecord> iterator = turns.listIterator();
+        while (iterator.hasNext()) {
+            int currentIndex = iterator.nextIndex();
+            AiChatTurnRecord turn = iterator.next();
+            if (turnId.equals(turn.getId())) {
+                target = turn;
+                targetIndex = currentIndex;
+                if (iterator.hasNext()) {
+                    nextTurn = iterator.next();
+                }
+                break;
+            }
+        }
+        if (targetIndex < 0) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "轮次不存在或已回滚，请刷新会话");
+        }
+
+        int keepUpToSeq;
+        String restoreStateJson;
+        List<String> deleteTurnIds;
+        if (mode == ChatRewindMode.EDIT || mode == ChatRewindMode.REGENERATE) {
+            if (target.getUserSeq() == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "该轮次缺少用户消息事件，无法编辑或重新生成");
+            }
+            keepUpToSeq = target.getUserSeq() - 1;
+            restoreStateJson = StringUtils.isBlank(target.getStateBeforeJson()) ? "{}" : target.getStateBeforeJson();
+            deleteTurnIds = collectTurnIdsFrom(turns, targetIndex);
+        } else {
+            if (target.getLastSeq() == null) {
+                throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "该轮次缺少事件范围，无法回滚到此");
+            }
+            keepUpToSeq = target.getLastSeq();
+            restoreStateJson = StringUtils.isBlank(session.getStateJson()) ? "{}" : session.getStateJson();
+            if (nextTurn != null) {
+                // 下一轮开始前的 state 快照 == 目标轮结束时的 state
+                if (StringUtils.isNotBlank(nextTurn.getStateBeforeJson())) {
+                    restoreStateJson = nextTurn.getStateBeforeJson();
+                }
+                deleteTurnIds = collectTurnIdsFrom(turns, targetIndex + 1);
+            } else {
+                deleteTurnIds = new ArrayList<>();
+            }
+        }
+
+        AiChatRewindResult result;
+        try {
+            result = aiChatSessionRepository.rewind(sessionId, keepUpToSeq, restoreStateJson,
+                    session.getVersion(), deleteTurnIds);
+        } catch (IllegalStateException e) {
+            // 版本冲突：通常是并发生成/另一路回滚刚好改了会话，提示用户刷新重试
+            log.warn("会话回滚版本冲突 sessionId={} turnId={} mode={} error={}", sessionId, turnId, mode, e.getMessage());
+            throw new AppException(ResponseCode.SESSION_BUSY, "会话状态已变化，请刷新后重试");
+        }
+        result.setUserText(target.getUserText());
+        log.info("会话回滚完成 sessionId={} turnId={} mode={} removedEvents={} removedTurns={}",
+                sessionId, turnId, mode, result.getRemovedEventCount(), result.getRemovedTurnCount());
+        return result;
+    }
+
+    /**
+     * 顺序收集 turns 从 fromIndex（含）到末尾的所有轮次 id。
+     *
+     * <p>使用 subList 视图 + 顺序迭代器，避免在 LinkedList 上写 for (i...) turns.get(i) 时退化为 O(n²)；
+     * 创建结果列表时按尾部轮次数量预分配容量，避免 ArrayList 多次扩容。
+     *
+     * @param turns     轮次列表（可能是 ArrayList 或 LinkedList）
+     * @param fromIndex 起始下标（含）
+     * @return 从 fromIndex 到末尾的轮次 id 列表；fromIndex 越界时返回空列表
+     */
+    private static List<String> collectTurnIdsFrom(List<AiChatTurnRecord> turns, int fromIndex) {
+        if (fromIndex >= turns.size()) {
+            return new ArrayList<>();
+        }
+        List<AiChatTurnRecord> tail = turns.subList(fromIndex, turns.size());
+        List<String> turnIds = new ArrayList<>(tail.size());
+        for (AiChatTurnRecord turn : tail) {
+            turnIds.add(turn.getId());
+        }
+        return turnIds;
     }
 
     // ==================================================================================
@@ -341,18 +486,32 @@ public class ChatService implements IChatService {
         String userText = buildUserText(chatCommandEntity);
 
         return Flowable.defer(() -> {
-            TurnContext turn = startTurn(sessionId, userId, userText);
+            // 1. 会话级互斥：同一会话同时只允许一轮生成（并发请求直接以 SESSION_BUSY 错误返回）
+            if (activeSessions.putIfAbsent(sessionId, Boolean.TRUE) != null) {
+                return Flowable.error(new AppException(ResponseCode.SESSION_BUSY));
+            }
+            // 2. 回合开始：校验会话归属并插入 streaming 状态的 turn 投影（此时还没有任何 event）
+            TurnContext turn;
+            try {
+                turn = startTurn(sessionId, userId, userText);
+            } catch (RuntimeException e) {
+                // 回合未建立（会话不存在/无权/写库失败）：释放锁，把异常交给下游错误处理
+                activeSessions.remove(sessionId);
+                return Flowable.error(e);
+            }
+            // 3. 调 Runner：ADK 内部边产生 Event 边写 ai_chat_event；下游 doOnNext 同步喂给内存收集器
             Flowable<Event> stream;
             try {
                 stream = runner.runAsync(userId, sessionId, content, runConfig);
             } catch (RuntimeException e) {
                 finalizeTurn(turn, TURN_STATUS_FAILED, e.getMessage());
-                throw e;
+                return Flowable.error(e);
             }
             if (stream == null) {
                 finalizeTurn(turn, TURN_STATUS_FAILED, "Runner 返回了空事件流");
                 return Flowable.empty();
             }
+            // 4. 流终结（完成/失败/取消三选一）时回填 turn 终态，并在 finalizeTurn 的 finally 中释放会话锁
             return stream
                     .doOnNext(turn.collector::onEvent)
                     .doOnComplete(() -> finalizeTurn(turn, TURN_STATUS_COMPLETED, null))
@@ -457,6 +616,9 @@ public class ChatService implements IChatService {
             aiChatTurnRepository.updateResult(update);
         } catch (Exception e) {
             log.error("回填轮次结果失败 turnId={} sessionId={} status={}", turn.turnId, turn.sessionId, status, e);
+        } finally {
+            // 终态（成功/失败/取消）均已落库或记录日志，释放会话锁，允许下一轮生成或会话回滚
+            activeSessions.remove(turn.sessionId);
         }
     }
 

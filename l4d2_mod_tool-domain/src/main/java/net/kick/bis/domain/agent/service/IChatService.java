@@ -13,8 +13,10 @@ import com.google.adk.events.Event;
 import io.reactivex.rxjava3.core.Flowable;
 import net.kick.bis.domain.agent.model.entity.ChatCommandEntity;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
+import net.kick.bis.domain.agent.model.valobj.ChatRewindMode;
 
 import java.util.List;
 
@@ -81,6 +83,23 @@ public interface IChatService {
      * 副作用：逻辑删除 ai_chat_session 一行。
      */
     void deleteSession(String sessionId, String userId);
+
+    /**
+     * 回滚某轮次对话（编辑重发 / 重新生成 / 回滚到此）。
+     *
+     * <p>只回滚“对话层”：截断 ai_chat_event、逻辑删除被丢弃的 ai_chat_turn、回退 session.state；
+     * AI 已通过工具产生的外部副作用（文件/配置改动）不在本方法处理范围内。
+     *
+     * @param sessionId 会话 id
+     * @param userId    用户 id（需与会话归属一致）
+     * @param turnId    目标轮次 id
+     * @param mode      回滚模式：EDIT / REGENERATE / ROLLBACK_TO
+     * @return 回滚结果（删除的事件数、轮次数、目标轮次用户提问文本）
+     * @throws net.kick.bis.types.exception.AppException 参数为空、会话不存在/无权、轮次不存在、
+     *         会话正在生成中（SESSION_BUSY）或回滚模式非法时抛出
+     * 副作用：删除 ai_chat_event 行、逻辑删除 ai_chat_turn 行、更新 ai_chat_session 状态与版本。
+     */
+    AiChatRewindResult rewindTurn(String sessionId, String userId, String turnId, ChatRewindMode mode);
 
     /**
      * 发送消息（会话由服务端按 userId 解析）。

@@ -50,7 +50,9 @@ public class TurnTextCollector {
         if (event == null) {
             return;
         }
-        boolean partial = Boolean.TRUE.equals(event.partial());
+        // 注意：ADK 的 Event#partial() 返回 Optional<Boolean>，必须用 orElse(false) 取值，
+        // 不能写成 Boolean.TRUE.equals(event.partial())（Optional 永远不等于 Boolean，会导致增量被当成聚合事件重复累计）。
+        boolean partial = event.partial().orElse(false);
 
         // ---------- 1. 正文 / 思考文本 ----------
         StringBuilder aggregatedText = new StringBuilder();

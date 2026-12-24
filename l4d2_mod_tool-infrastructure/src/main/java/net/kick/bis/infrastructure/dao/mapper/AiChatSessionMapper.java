@@ -114,4 +114,30 @@ public interface AiChatSessionMapper extends BaseMapper<AiChatSessionPO> {
              WHERE session_id = #{sessionId} AND deleted = 0 AND (title IS NULL OR title = '')
             """)
     int fillTitleIfBlank(@Param("sessionId") String sessionId, @Param("title") String title);
+
+    /**
+     * 会话回滚：回退状态快照并重算事件计数与最后消息时间（带 version 乐观锁）。
+     *
+     * <p>调用前须已在同一事务内删除被截断的事件；event_count 与 last_message_at 从 ai_chat_event
+     * 现算，保证与剩余事件严格一致。version + 1 防止并发写（生成/另一路回滚）与本操作交错。
+     *
+     * @param sessionId       会话 ID
+     * @param stateJson       回退后的 Session.state JSON
+     * @param expectedVersion 回滚前读到的 version
+     * @param now             更新时间
+     * @return 受影响行数；0 表示版本冲突或会话不存在/已删除
+     */
+    @Update("""
+            UPDATE ai_chat_session
+               SET state_json = #{stateJson},
+                   version = version + 1,
+                   event_count = (SELECT COUNT(*) FROM ai_chat_event WHERE session_id = #{sessionId}),
+                   last_message_at = (SELECT MAX(timestamp_ms) FROM ai_chat_event WHERE session_id = #{sessionId}),
+                   update_time = #{now}
+             WHERE session_id = #{sessionId} AND version = #{expectedVersion} AND deleted = 0
+            """)
+    int rewindState(@Param("sessionId") String sessionId,
+                    @Param("stateJson") String stateJson,
+                    @Param("expectedVersion") Integer expectedVersion,
+                    @Param("now") LocalDateTime now);
 }

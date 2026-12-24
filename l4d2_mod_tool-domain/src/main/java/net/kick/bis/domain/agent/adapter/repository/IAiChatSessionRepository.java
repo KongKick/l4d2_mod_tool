@@ -9,6 +9,7 @@ package net.kick.bis.domain.agent.adapter.repository;
  */
 
 import net.kick.bis.domain.agent.model.valobj.AiChatEventRecord;
+import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 
 import java.util.List;
@@ -123,4 +124,21 @@ public interface IAiChatSessionRepository {
      * 副作用：更新 ai_chat_session 表一行的 title
      */
     boolean fillTitleIfBlank(String sessionId, String title);
+
+    /**
+     * 会话回滚的原子落库（同一事务）：截断事件 → 清理被丢弃的轮次 → 回退会话状态并按 CAS 递增版本。
+     *
+     * <p>三步必须原子：任何一步失败整体回滚，避免出现“事件删了但状态没退”或“轮次还在但事件没了”。
+     *
+     * @param sessionId       会话 ID
+     * @param keepUpToSeq     保留的最大事件 seq（删除 seq > 该值的事件；传 0 表示全部删除）
+     * @param stateJson       回退后的 Session.state JSON
+     * @param expectedVersion 回滚前读到的会话 version
+     * @param deleteTurnIds   需要逻辑删除的轮次 ID 列表（可为空列表）
+     * @return 实际删除的事件数与被逻辑删除的轮次数
+     * @throws IllegalStateException 版本冲突（CAS 未命中）时抛出，事务回滚
+     * 副作用：删除 ai_chat_event 行、逻辑删除 ai_chat_turn 行、更新 ai_chat_session 一行
+     */
+    AiChatRewindResult rewind(String sessionId, int keepUpToSeq, String stateJson, int expectedVersion,
+                              List<String> deleteTurnIds);
 }

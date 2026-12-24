@@ -10,6 +10,7 @@ package net.kick.bis.infrastructure.dao.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import net.kick.bis.infrastructure.dao.po.AiChatEventPO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -44,4 +45,17 @@ public interface AiChatEventMapper extends BaseMapper<AiChatEventPO> {
              WHERE session_id = #{sessionId} AND event_type = 'user_message' AND seq > #{afterSeq}
             """)
     int findFirstUserMessageSeqAfter(@Param("sessionId") String sessionId, @Param("afterSeq") int afterSeq);
+
+    /**
+     * 物理删除某会话中 seq 大于指定值的事件（会话回滚/编辑重发/重新生成时截断历史）。
+     *
+     * <p>会话的上下文由事件顺序回放而来；删除后续事件等价于让模型“忘掉”被回滚的轮次。
+     * 需与 AiChatSessionMapper#rewindState 处于同一事务中执行。
+     *
+     * @param sessionId  会话 ID
+     * @param keepUpToSeq 保留的最大 seq（保留 seq ≤ 该值的事件；传 0 表示全部删除）
+     * @return 实际删除的事件行数
+     */
+    @Delete("DELETE FROM ai_chat_event WHERE session_id = #{sessionId} AND seq > #{keepUpToSeq}")
+    int deleteAfterSeq(@Param("sessionId") String sessionId, @Param("keepUpToSeq") int keepUpToSeq);
 }

@@ -65,4 +65,21 @@ public interface AiChatTurnMapper extends BaseMapper<AiChatTurnPO> {
                      @Param("completionTokens") Integer completionTokens,
                      @Param("finishTime") LocalDateTime finishTime,
                      @Param("now") LocalDateTime now);
+
+    /**
+     * 逻辑删除单条对话轮次（会话回滚时按 turnId 精确清理被丢弃的轮次投影）。
+     *
+     * <p>按 id 逐条删除而不是按 seq 阈值删除，是为了兼容极端情况：某轮在写入用户消息事件前就失败
+     * （user_seq 为 null），按阈值可能漏删，按 id 则与调用方持有的轮次列表一一对应。
+     *
+     * @param id  轮次 ID
+     * @param now 更新时间
+     * @return 受影响行数；0 表示不存在或已删除
+     */
+    @Update("""
+            UPDATE ai_chat_turn
+               SET deleted = 1, update_time = #{now}
+             WHERE id = #{id} AND deleted = 0
+            """)
+    int logicalDeleteById(@Param("id") String id, @Param("now") LocalDateTime now);
 }

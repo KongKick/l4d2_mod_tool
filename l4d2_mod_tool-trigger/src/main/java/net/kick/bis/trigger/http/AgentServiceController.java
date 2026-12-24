@@ -17,8 +17,10 @@ import net.kick.bis.api.IAgentService;
 import net.kick.bis.api.dto.*;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
+import net.kick.bis.domain.agent.model.valobj.ChatRewindMode;
 import net.kick.bis.domain.agent.service.IChatService;
 import net.kick.bis.trigger.http.converter.AgentServiceDtoConverter;
 import net.kick.bis.types.common.Constants;
@@ -389,6 +391,49 @@ public class AgentServiceController implements IAgentService {
         } catch (Exception e) {
             log.error("删除会话失败", e);
             return Response.<Boolean>builder()
+                    .code(ResponseCode.UN_ERROR.getCode())
+                    .info(ResponseCode.UN_ERROR.getInfo())
+                    .build();
+        }
+    }
+
+    /**
+     * 回滚会话到指定轮次：edit（编辑重发）/ regenerate（重新生成）/ rollbackTo（回滚到此）。
+     *
+     * <p>只回滚对话层（事件、轮次、session.state），AI 已通过工具产生的外部文件/配置改动不会自动还原。
+     *
+     * @param requestDTO sessionId / userId / turnId / mode 必填
+     * @return 回滚结果（删除事件数、轮次数、目标轮用户提问文本）；
+     *         参数为空返回 PARAM_IS_NULL；会话忙/不存在等 AppException 透传；其他异常返回 UN_ERROR
+     * 异常：内部捕获，不向外抛出
+     * 副作用：删事件、逻辑删轮次、回退会话状态（同一事务）
+     */
+    @Override
+    @PostMapping("/rewindChatSession")
+    public Response<RewindChatSessionResponseDTO> rewindChatSession(@RequestBody RewindChatSessionRequestDTO requestDTO) {
+        try {
+            if (requestDTO == null
+                    || StringUtils.isBlank(requestDTO.getSessionId())
+                    || StringUtils.isBlank(requestDTO.getUserId())
+                    || StringUtils.isBlank(requestDTO.getTurnId())
+                    || StringUtils.isBlank(requestDTO.getMode())) {
+                return Response.error(ResponseCode.PARAM_IS_NULL.getCode(), ResponseCode.PARAM_IS_NULL.getInfo());
+            }
+            ChatRewindMode mode = ChatRewindMode.fromCode(requestDTO.getMode());
+            if (mode == null) {
+                return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "不支持的回滚模式：" + requestDTO.getMode());
+            }
+            AiChatRewindResult result = chatService.rewindTurn(
+                    requestDTO.getSessionId(), requestDTO.getUserId(), requestDTO.getTurnId(), mode);
+            return Response.success(dtoConverter.toRewindChatSessionResponseDTO(requestDTO.getSessionId(), result));
+        } catch (AppException e) {
+            return Response.<RewindChatSessionResponseDTO>builder()
+                    .code(e.getCode())
+                    .info(e.getInfo())
+                    .build();
+        } catch (Exception e) {
+            log.error("回滚会话失败", e);
+            return Response.<RewindChatSessionResponseDTO>builder()
                     .code(ResponseCode.UN_ERROR.getCode())
                     .info(ResponseCode.UN_ERROR.getInfo())
                     .build();

@@ -36,6 +36,8 @@ public enum ResponseCode {
     ADDON_DIR_NOT_CONFIGURED("0006","未配置 addons 目录"),
     /** 本地读写或上游请求失败 */
     IO_ERROR("0007","读写或上游请求失败"),
+    /** 会话正在生成回答（同一会话同时只允许一轮生成/回滚） */
+    SESSION_BUSY("0008","该会话正在生成中，请稍后再试"),
     ;
 
     /** 响应码字符串（如 "0000"） */

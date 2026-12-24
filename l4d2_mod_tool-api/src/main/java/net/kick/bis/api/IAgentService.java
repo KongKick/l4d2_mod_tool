@@ -76,4 +76,11 @@ public interface IAgentService {
      */
     Response<Boolean> deleteChatSession(DeleteChatSessionRequestDTO requestDTO);
 
+    /**
+     * 回滚会话到指定轮次（编辑重发 / 重新生成 / 回滚到此）
+     * @param requestDTO sessionId、userId、turnId、mode 必填
+     * @return 回滚结果（删除的事件数、轮次数、目标轮用户提问文本）
+     */
+    Response<RewindChatSessionResponseDTO> rewindChatSession(RewindChatSessionRequestDTO requestDTO);
+
 }

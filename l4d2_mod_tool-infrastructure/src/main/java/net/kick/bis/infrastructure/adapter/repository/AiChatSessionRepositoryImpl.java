@@ -10,9 +10,11 @@ package net.kick.bis.infrastructure.adapter.repository;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import net.kick.bis.domain.agent.adapter.repository.IAiChatSessionRepository;
 import net.kick.bis.domain.agent.model.valobj.AiChatEventRecord;
+import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.infrastructure.dao.mapper.AiChatEventMapper;
 import net.kick.bis.infrastructure.dao.mapper.AiChatSessionMapper;
+import net.kick.bis.infrastructure.dao.mapper.AiChatTurnMapper;
 import net.kick.bis.infrastructure.dao.po.AiChatEventPO;
 import net.kick.bis.infrastructure.dao.po.AiChatSessionPO;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +36,9 @@ public class AiChatSessionRepositoryImpl implements IAiChatSessionRepository {
 
     @Autowired
     private AiChatEventMapper aiChatEventMapper;
+
+    @Autowired
+    private AiChatTurnMapper aiChatTurnMapper;
 
     @Override
     public void create(AiChatSessionRecord record) {
@@ -165,6 +170,38 @@ public class AiChatSessionRepositoryImpl implements IAiChatSessionRepository {
             return false;
         }
         return aiChatSessionMapper.fillTitleIfBlank(sessionId, title) > 0;
+    }
+
+    /**
+     * 会话回滚原子落库：删事件 → 逻辑删轮次 → CAS 回退会话状态。
+     * 任一步失败（含版本冲突抛 IllegalStateException）整个 Spring 事务回滚。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AiChatRewindResult rewind(String sessionId, int keepUpToSeq, String stateJson, int expectedVersion,
+                                     List<String> deleteTurnIds) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new IllegalArgumentException("会话 ID 不能为空");
+        }
+        int removedEvents = aiChatEventMapper.deleteAfterSeq(sessionId, keepUpToSeq);
+        int removedTurns = 0;
+        if (deleteTurnIds != null) {
+            LocalDateTime now = LocalDateTime.now();
+            for (String turnId : deleteTurnIds) {
+                if (turnId != null && !turnId.isBlank()) {
+                    removedTurns += aiChatTurnMapper.logicalDeleteById(turnId, now);
+                }
+            }
+        }
+        int updated = aiChatSessionMapper.rewindState(sessionId, stateJson, expectedVersion, LocalDateTime.now());
+        if (updated == 0) {
+            throw new IllegalStateException(
+                    "会话回滚失败：版本冲突（expectedVersion=" + expectedVersion + "，sessionId=" + sessionId + "）");
+        }
+        return AiChatRewindResult.builder()
+                .removedEventCount(removedEvents)
+                .removedTurnCount(removedTurns)
+                .build();
     }
 
     /** PO → 领域记录 */

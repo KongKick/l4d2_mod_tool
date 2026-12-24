@@ -5,8 +5,10 @@ import net.kick.bis.api.dto.ChatResponseDTO;
 import net.kick.bis.api.dto.ChatSessionSummaryDTO;
 import net.kick.bis.api.dto.ChatTurnDTO;
 import net.kick.bis.api.dto.CreateSessionResponseDTO;
+import net.kick.bis.api.dto.RewindChatSessionResponseDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
 import org.springframework.beans.BeanUtils;
@@ -88,5 +90,17 @@ public class AgentServiceDtoConverter {
             return null;
         }
         return time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    /** 回滚结果 + 会话 ID → 回滚响应 DTO */
+    public RewindChatSessionResponseDTO toRewindChatSessionResponseDTO(String sessionId, AiChatRewindResult result) {
+        RewindChatSessionResponseDTO dto = new RewindChatSessionResponseDTO();
+        dto.setSessionId(sessionId);
+        if (result != null) {
+            dto.setUserText(result.getUserText());
+            dto.setRemovedEventCount(result.getRemovedEventCount());
+            dto.setRemovedTurnCount(result.getRemovedTurnCount());
+        }
+        return dto;
     }
 }
