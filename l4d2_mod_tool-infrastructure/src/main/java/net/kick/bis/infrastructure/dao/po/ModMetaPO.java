@@ -6,10 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -21,11 +18,11 @@ import java.time.LocalDateTime;
  * 以 fileName + sizeBytes + lastModified 三者共同判断解析缓存是否仍有效：任一变化即视为需要重新解析。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("mod_meta")
-public class ModMetaPO {
+public class ModMetaPO extends BasePO{
 
     /** 主键：VPK 文件名（小写，含扩展名） */
     @TableId(value = "file_name", type = IdType.INPUT)
@@ -74,17 +71,4 @@ public class ModMetaPO {
      * 每次扫描与启停都会用磁盘结果覆盖，避免与实际目录不一致。
      */
     private Boolean disabled;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除标记：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }
