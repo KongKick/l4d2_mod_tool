@@ -42,7 +42,7 @@ public class ArmoryService implements IArmoryService {
      * @param aiAgentConfigTableVO 智能体配置
      * @return 装配好的运行器包装对象
      * @throws Exception 链内任一节点抛出的异常
-     * 副作用：创建 ADK Agent/InMemoryRunner；本地 MCP/技能初始化可能读取容器或磁盘资源。
+     * 副作用：创建 ADK Agent/Runner（注入 SqliteSessionService）；本地 MCP/技能初始化可能读取容器或磁盘资源。
      */
     @Override
     public AiAgentRegisterVO assembleAgent(AiAgentConfigTableVO aiAgentConfigTableVO) throws Exception {
@@ -62,7 +62,7 @@ public class ArmoryService implements IArmoryService {
      * @param aiAgentConfigTableVOS 待装配的配置表列表
      * @return 装配结果列表
      * @throws Exception 任一配置装配失败时抛出
-     * 副作用：创建 ADK Agent/InMemoryRunner，不写 Spring 容器。
+     * 副作用：创建 ADK Agent/Runner，不写 Spring 容器。
      */
     @Override
     public List<AiAgentRegisterVO> acceptArmoryAgents(List<AiAgentConfigTableVO> aiAgentConfigTableVOS) throws Exception {
