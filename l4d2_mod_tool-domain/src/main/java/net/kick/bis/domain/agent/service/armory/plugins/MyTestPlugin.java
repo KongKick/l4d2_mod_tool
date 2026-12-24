@@ -4,7 +4,7 @@ package net.kick.bis.domain.agent.service.armory.plugins;
  * 文件职责：示例 ADK 插件——在用户输入、Agent 调用、模型调用前打印日志。
  * 所属领域：agent（默认未启用：ai.agent.config.enabled=false）。
  * 关键依赖：ADK 的 BasePlugin/CallbackContext/LlmRequest、Google GenAI 的 Content、RxJava Maybe。
- * 被谁调用：RunnerNode 按配置从容器取 Bean 挂到 InMemoryRunner。
+ * 被谁调用：RunnerNode 按配置从容器取 Bean 挂到 ADK Runner。
  * 数据来源/去向：不产生数据，仅输出日志。
  * 结构说明：演示性质，无状态。
  */
