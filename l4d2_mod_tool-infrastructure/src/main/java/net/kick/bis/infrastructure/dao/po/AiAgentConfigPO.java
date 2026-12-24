@@ -8,28 +8,23 @@ package net.kick.bis.infrastructure.dao.po;
  * 结构说明：api_key 独立成列，config_json 只存非敏感配置；敏感信息不进入 JSON 与接口返回值。
  */
 
-import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.time.LocalDateTime;
+import lombok.experimental.SuperBuilder;
 
 /**
  * 智能体配置表（ai_agent_config）的持久化对象。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("ai_agent_config")
-public class AiAgentConfigPO {
+public class AiAgentConfigPO extends BasePO{
 
     /** 主键：智能体 ID（创建后不可修改） */
     @TableId(value = "agent_id", type = IdType.INPUT)
@@ -85,17 +80,4 @@ public class AiAgentConfigPO {
 
     /** 提示词是否隐藏（继承自 YAML 提示词的配置：保存后仍对页面脱敏） */
     private Boolean promptHidden;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除标记：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }

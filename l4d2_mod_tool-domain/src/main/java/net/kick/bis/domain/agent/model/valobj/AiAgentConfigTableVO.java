@@ -7,7 +7,7 @@ package net.kick.bis.domain.agent.model.valobj;
  * 被谁调用：AiAgentAutoConfigProperties 负责绑定 application.yml 的 ai.agent.config.tables；
  *           装配链各节点（AiApiNode/ChatModelNode/AgentNode/AgentWorkflowNode/RunnerNode）读取；
  *           ChatService.queryAiAgentConfigList 直接返回给前端。
- * 数据来源/去向：配置文件（test-agent.yml 等）→ 本 VO → 装配为 ADK Agent / InMemoryRunner。
+ * 数据来源/去向：配置文件（test-agent.yml 等）→ 本 VO → 装配为 ADK Agent / Runner。
  * 结构说明：一个 VO 同时承载“配置输入”和“对外展示”，装配链与展示层共用同一模型。
  */
 
