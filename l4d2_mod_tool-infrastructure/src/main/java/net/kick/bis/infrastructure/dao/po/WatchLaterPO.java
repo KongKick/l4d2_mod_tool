@@ -13,10 +13,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -24,11 +21,11 @@ import java.time.LocalDateTime;
  * 稍后再看表（watch_later）的持久化对象。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("watch_later")
-public class WatchLaterPO {
+public class WatchLaterPO extends BasePO{
 
     /** 主键：工坊物品 ID（纯数字字符串） */
     @TableId(value = "published_file_id", type = IdType.INPUT)
@@ -57,17 +54,4 @@ public class WatchLaterPO {
 
     /** 加入时间（ISO-8601 文本，重复加入不覆盖） */
     private String addedAt;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除标记：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }

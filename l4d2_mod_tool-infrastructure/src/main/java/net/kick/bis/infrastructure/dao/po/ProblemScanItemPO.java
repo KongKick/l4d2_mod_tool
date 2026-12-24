@@ -6,10 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -20,11 +17,11 @@ import java.time.LocalDateTime;
  * 同一文件在不同集合中各占一行，读取时按 list_type + sort_no 还原为多个列表。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("problem_scan_item")
-public class ProblemScanItemPO {
+public class ProblemScanItemPO extends BasePO{
 
     /** 自增主键 */
     @TableId(value = "id", type = IdType.AUTO)
@@ -59,17 +56,4 @@ public class ProblemScanItemPO {
 
     /** 二级标签，JSON 数组字符串（排查快照，不参与查询） */
     private String secondaryTags;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除标记：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }

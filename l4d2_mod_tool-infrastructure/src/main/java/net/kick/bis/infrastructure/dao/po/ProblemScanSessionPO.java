@@ -6,10 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -20,11 +17,11 @@ import java.time.LocalDateTime;
  * 原先的 5 个 Mod 列表与可疑项已拆到 problem_scan_item。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("problem_scan_session")
-public class ProblemScanSessionPO {
+public class ProblemScanSessionPO extends BasePO{
 
     /** 主键：固定为 current（全局唯一会话） */
     @TableId(value = "session_id", type = IdType.INPUT)
@@ -50,17 +47,4 @@ public class ProblemScanSessionPO {
 
     /** 最近一次状态变更时间（ISO-8601 字符串） */
     private String updatedAt;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除标记：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }

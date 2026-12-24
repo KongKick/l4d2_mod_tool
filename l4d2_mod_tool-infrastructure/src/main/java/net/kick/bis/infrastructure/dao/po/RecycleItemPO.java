@@ -6,10 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -20,11 +17,11 @@ import java.time.LocalDateTime;
  * 索引丢失时由服务层按目录重建。不存文件清单，避免大条目撑爆表。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("recycle_item")
-public class RecycleItemPO {
+public class RecycleItemPO extends BasePO{
 
     /** 主键：条目 ID（时间戳 + 随机串），同时是回收站内目录名 */
     @TableId(value = "id", type = IdType.INPUT)
@@ -62,17 +59,4 @@ public class RecycleItemPO {
 
     /** 移入回收站时间（ISO-8601） */
     private String deletedAt;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除标记：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }
