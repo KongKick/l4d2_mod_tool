@@ -14,10 +14,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
@@ -28,11 +25,11 @@ import java.time.LocalDateTime;
  * 因此表内不出现工坊专属字段名。
  */
 @Data
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 @TableName("download_task")
-public class DownloadTaskPO {
+public class DownloadTaskPO extends BasePO{
 
     /** 主键：任务 ID（时间戳-序号） */
     @TableId(value = "id", type = IdType.INPUT)
@@ -91,17 +88,4 @@ public class DownloadTaskPO {
 
     /** 创建时间（展示用字符串） */
     private String createdAt;
-
-    /** 创建时间：插入时自动填充 */
-    @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createTime;
-
-    /** 最后更新时间：插入/更新时自动填充 */
-    @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updateTime;
-
-    /** 逻辑删除：false 未删除，true 已删除 */
-    @TableLogic
-    @Builder.Default
-    private Boolean deleted = false;
 }
