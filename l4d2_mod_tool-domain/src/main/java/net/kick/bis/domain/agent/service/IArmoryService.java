@@ -24,7 +24,7 @@ public interface IArmoryService {
      * @param aiAgentConfigTableVO 智能体配置
      * @return 装配结果
      * @throws Exception 装配失败时抛出
-     * 副作用：创建 ADK Agent/InMemoryRunner，并可能初始化 MCP/技能资源。
+     * 副作用：创建 ADK Agent/Runner（注入 SqliteSessionService），并可能初始化 MCP/技能资源。
      */
     AiAgentRegisterVO assembleAgent(AiAgentConfigTableVO aiAgentConfigTableVO) throws Exception;
 

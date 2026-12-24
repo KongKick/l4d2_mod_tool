@@ -5,7 +5,7 @@ package net.kick.bis.domain.agent.model.entity;
  * 所属领域：agent（AI 装配骨架，默认未启用：ai.agent.config.enabled=false）。
  * 关键依赖：commons-lang3（参数判空）、Google GenAI 的内容模型（由调用方转换）。
  * 被谁调用：ChatService.handleMessage* 接收；trigger 层 AgentServiceController 组装。
- * 数据来源/去向：HTTP 请求体 → 本对象 → 转成 ADK 的 Content/Part → InMemoryRunner 执行。
+ * 数据来源/去向：HTTP 请求体 → 本对象 → 转成 ADK 的 Content/Part → ADK Runner 执行。
  * 结构说明：静态工厂 + 内部 Content 命名空间，纯数据载体。
  */
 

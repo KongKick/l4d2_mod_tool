@@ -27,12 +27,13 @@ import java.util.Map;
 @Order(0)
 public class DatabaseInitializer implements ApplicationRunner {
 
-    private static final int SCHEMA_VERSION = 22;
+    private static final int SCHEMA_VERSION = 23;
 
     private static final List<String> TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
-            "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config");
+            "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config",
+            "ai_chat_session", "ai_chat_turn");
 
     /**
      * 只有这 4 张表历史上用过 created_at / updated_at 作为审计列。
@@ -52,7 +53,8 @@ public class DatabaseInitializer implements ApplicationRunner {
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
             "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config",
-            "ai_model_provider", "ai_model");
+            "ai_model_provider", "ai_model",
+            "ai_chat_session", "ai_chat_event", "ai_chat_turn");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -356,6 +358,71 @@ public class DatabaseInitializer implements ApplicationRunner {
                 )
                 """);
         jdbcTemplate.execute("""
+                -- 智能体会话表：一行对应一个对话会话，state_json 保存 ADK Session.state 快照
+                CREATE TABLE IF NOT EXISTS ai_chat_session (
+                    session_id TEXT PRIMARY KEY,          -- 会话 ID（UUID，对应 ADK sessionId）
+                    agent_id TEXT,                        -- 所属智能体 ID（业务层创建会话时写入；ADK 直接创建时可为空）
+                    app_name TEXT NOT NULL,               -- ADK 应用名（装配时的 app-name）
+                    user_id TEXT NOT NULL,                -- 用户标识（桌面端固定值）
+                    title TEXT,                           -- 会话标题
+                    state_json TEXT,                      -- ADK Session.state 的 JSON 快照（含工作流 outputKey）
+                    version INTEGER NOT NULL DEFAULT 0,   -- 乐观锁版本号
+                    event_count INTEGER NOT NULL DEFAULT 0, -- 已持久化事件数
+                    last_message_at INTEGER,              -- 最后消息时间，epoch 毫秒（会话列表排序用）
+                    create_time TEXT,                     -- 创建时间（ISO-8601）
+                    update_time TEXT,                     -- 最后更新时间（ISO-8601）
+                    deleted BIT NOT NULL DEFAULT 0        -- 逻辑删除：0 未删除，1 已删除
+                )
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ai_chat_session_list
+                    ON ai_chat_session(agent_id, user_id, last_message_at)
+                """);
+        jdbcTemplate.execute("""
+                -- 智能体会话事件表：ADK Event 的追加日志（真相源），只增不改
+                CREATE TABLE IF NOT EXISTS ai_chat_event (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT, -- 自增序号，事件排序依据
+                    event_id TEXT NOT NULL UNIQUE,        -- ADK 事件 ID（event.id）
+                    session_id TEXT NOT NULL,             -- 所属会话 ID（关联 ai_chat_session.session_id）
+                    invocation_id TEXT,                   -- 所属 runAsync 调用 ID（同一次运行的事件同值）
+                    author TEXT,                          -- 事件作者：user / model / 子 Agent 名
+                    event_type TEXT,                      -- 事件类型：user_message / model_message / tool_call / tool_result / compaction / other
+                    content_text TEXT,                    -- 抽取出的可读文本（预览、搜索用）
+                    event_json TEXT NOT NULL,             -- Event.toJson() 完整原始事件
+                    timestamp_ms INTEGER,                 -- ADK 事件时间戳，epoch 毫秒
+                    create_time TEXT                      -- 入库时间（ISO-8601）
+                )
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ai_chat_event_session
+                    ON ai_chat_event(session_id, seq)
+                """);
+        jdbcTemplate.execute("""
+                -- 智能体会话轮次表：一个用户消息到最终回复为一轮，给 UI 当消息列表并保存回滚检查点
+                CREATE TABLE IF NOT EXISTS ai_chat_turn (
+                    id TEXT PRIMARY KEY,                  -- 轮次 ID（UUID）
+                    session_id TEXT NOT NULL,             -- 所属会话 ID
+                    user_seq INTEGER,                     -- 本轮用户消息事件的 seq（回滚截断起点）
+                    last_seq INTEGER,                     -- 本轮最后一条事件的 seq（结束时回写）
+                    user_text TEXT,                       -- 用户输入
+                    assistant_text TEXT,                  -- 助手最终回答
+                    thinking_text TEXT,                   -- 思考过程（可为空）
+                    status TEXT,                          -- 状态：streaming / completed / failed / cancelled
+                    error_message TEXT,                   -- 失败原因
+                    state_before_json TEXT,               -- 本轮开始前的 Session.state 快照（回滚用）
+                    prompt_tokens INTEGER,                -- 本轮累计输入 token
+                    completion_tokens INTEGER,            -- 本轮累计输出 token
+                    create_time TEXT,                     -- 创建时间（ISO-8601）
+                    update_time TEXT,                     -- 最后更新时间（ISO-8601）
+                    finish_time TEXT,                     -- 本轮结束时间（ISO-8601）
+                    deleted BIT NOT NULL DEFAULT 0        -- 逻辑删除：0 未删除，1 已删除
+                )
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ai_chat_turn_session
+                    ON ai_chat_turn(session_id, user_seq)
+                """);
+        jdbcTemplate.execute("""
                 -- schema 版本表：每完成一次结构变更插入一条
                 CREATE TABLE IF NOT EXISTS schema_version (
                     version INTEGER PRIMARY KEY,           -- 版本号，从 1 递增
@@ -576,6 +643,9 @@ public class DatabaseInitializer implements ApplicationRunner {
         jdbcTemplate.execute("DROP INDEX IF EXISTS idx_mod_tag_secondary_tag");
         jdbcTemplate.execute("DROP INDEX IF EXISTS idx_problem_scan_item_session");
         jdbcTemplate.execute("DROP INDEX IF EXISTS idx_recycle_item_deleted_at");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_session_list");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_event_session");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_turn_session");
 
         List<String> legacyNames = new ArrayList<>();
         for (String table : needsRebuild) {

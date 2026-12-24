@@ -1,17 +1,17 @@
 package net.kick.bis.domain.agent.service.armory.node;
 
 /*
- * 文件职责：运行器节点——用最终 Agent 创建 InMemoryRunner 并包装成注册对象返回（不直接写容器）。
+ * 文件职责：运行器节点——用最终 Agent + SqliteSessionService 创建 ADK Runner 并包装成注册对象返回（不直接写容器）。
  * 所属领域：agent（由 AiAgentConfigService 负责把装配结果写入运行态注册表）。
- * 关键依赖：ADK 的 InMemoryRunner/BasePlugin、SpringUtil（按名取插件 Bean）。
+ * 关键依赖：ADK 的 Runner/BasePlugin、SqliteSessionService、SpringUtil（按名取插件 Bean）。
  * 被谁调用：AgentWorkflowNode.get 在无待处理工作流时路由到此；本节点是链的终点。
- * 数据来源/去向：DynamicContext.lastAgent → InMemoryRunner → AiAgentRegisterVO（返回给 ArmoryService）。
+ * 数据来源/去向：DynamicContext.lastAgent → Runner（注入 SQLite 会话服务）→ AiAgentRegisterVO（返回给 ArmoryService）。
  * 结构说明：唯一产生“对外可见结果”的节点，结果由调用方登记到 AgentRuntimeRegistry。
  */
 
 import com.google.adk.agents.BaseAgent;
 import com.google.adk.plugins.BasePlugin;
-import com.google.adk.runner.InMemoryRunner;
+import com.google.adk.runner.Runner;
 import com.google.adk.utils.CollectionUtils;
 import io.netty.util.internal.StringUtil;
 import net.kick.bis.domain.agent.model.entity.ArmoryCommandEntity;
@@ -19,8 +19,10 @@ import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.service.armory.AbstractArmorySupport;
 import net.kick.bis.domain.agent.service.armory.factory.DefaultArmoryFactory;
+import net.kick.bis.domain.agent.service.session.SqliteSessionService;
 import net.kick.bis.utils.SpringUtil;
 import net.kick.bis.wrench.structure.tree.StrategyHandler;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -29,7 +31,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 运行器节点：用最终 Agent 创建 InMemoryRunner，注册为智能体运行对象并结束装配
+ * 运行器节点：用最终 Agent 创建 ADK Runner（会话服务 = SqliteSessionService），注册为智能体运行对象并结束装配
  *
  * <p>职责边界：负责“Agent → Runner → 注册”的最后一步，不再继续路由。
  * <p>生命周期：Spring 单例（@Service）。
@@ -38,6 +40,12 @@ import java.util.Objects;
  */
 @Service
 public class RunnerNode extends AbstractArmorySupport {
+
+    /**
+     * 全局唯一的 SQLite 会话服务：所有 Runner 共享同一实例，会话按 sessionId 隔离。
+     */
+    @Autowired
+    private SqliteSessionService sqliteSessionService;
 
     /**
      * 取上下文中的 lastAgent 创建 Runner 并包装为 AiAgentRegisterVO 返回。
@@ -66,9 +74,8 @@ public class RunnerNode extends AbstractArmorySupport {
         if (Objects.isNull(lastAgent)) {
             throw new RuntimeException("RunnerNode - lastAgent 为空,请检查是否配置了 agent-workflows(至少需要一个工作流作为运行入口)");
         }
-        // 会话运行节点
-//        InMemoryRunner runner = new InMemoryRunner(lastAgent, appName);
-        InMemoryRunner runner = createRunner(requestParameter, dynamicContext, appName);
+        // 会话运行节点（Runner 内注入 SqliteSessionService，会话与事件落 l4d2.db）
+        Runner runner = createRunner(requestParameter, dynamicContext, appName);
 
         // 构建注册对象
         AiAgentRegisterVO aiAgentRegisterVO = AiAgentRegisterVO.builder()
@@ -83,40 +90,45 @@ public class RunnerNode extends AbstractArmorySupport {
     }
 
     /**
-     * 创建 InMemoryRunner：未配置 runner 时用 lastAgent；配置了 agentName 时改用 agentGroup 中对应 Agent，
-     * 并按 pluginNameList 从容器取插件。
+     * 创建 ADK Runner：未配置 runner 或 agentName 为空时用 lastAgent；配置了 agentName 时改用 agentGroup 中对应 Agent，
+     * 并按 pluginNameList 从容器取插件；无论哪条分支，会话服务都注入 SqliteSessionService（不能退回 InMemoryRunner）。
+     *
+     * <p>注意 Runner.Builder 的互斥约束（ADK 源码 Preconditions 校验）：
+     * app() 与 agent()/plugins()/appName() 互斥，本节点走 agent() 路线；
+     * 后续接入 EventsCompactionConfig 时改为 .app(App) 路线，届时 plugins 挪进 App.builder().plugins(...)。
      *
      * @param requestParameter 装配命令（读取 module.runner）
      * @param dynamicContext 装配上下文（读取 lastAgent/agentGroup）
-     * @param appName 应用名（ADK 会话命名空间）
+     * @param appName 应用名（ADK 会话命名空间，必须与 ChatService 创建会话时用的 appName 一致）
      * @return 运行器实例
      * 副作用：无外部 IO；插件以名字从容器获取。
      */
-    private InMemoryRunner createRunner(ArmoryCommandEntity requestParameter, DefaultArmoryFactory.DynamicContext dynamicContext,String appName){
+    private Runner createRunner(ArmoryCommandEntity requestParameter, DefaultArmoryFactory.DynamicContext dynamicContext, String appName) {
         AiAgentConfigTableVO.Module.Runner runner = requestParameter.getAiAgentConfigTableVO().getModule().getRunner();
-        if (Objects.isNull(runner)){
-            return new InMemoryRunner(dynamicContext.getLastAgent(),appName);
-        }
 
-        String agentName = runner.getAgentName();
-        if (StringUtil.isNullOrEmpty(agentName)){
-            return new InMemoryRunner(dynamicContext.getLastAgent(),appName);
-        }
-        BaseAgent baseAgent = dynamicContext.getAgentGroup().get(agentName);
+        BaseAgent baseAgent = dynamicContext.getLastAgent();
+        List<BasePlugin> basePlugins = Collections.emptyList();
 
-        List<String> pluginNameList = runner.getPluginNameList();
-        List<BasePlugin> basePlugins;
-        if (CollectionUtils.isNullOrEmpty(pluginNameList)){
-            basePlugins = Collections.emptyList();
-        }else {
-            basePlugins = new ArrayList<>();
-            for (String pluginName : pluginNameList) {
-                // 插件名来自配置字符串，拼错只能在运行期抛 BeansException；且无 null 兜底
-                BasePlugin basePlugin = SpringUtil.getBean(pluginName, BasePlugin.class);
-                basePlugins.add(basePlugin);
+        if (Objects.nonNull(runner) && !StringUtil.isNullOrEmpty(runner.getAgentName())) {
+            baseAgent = dynamicContext.getAgentGroup().get(runner.getAgentName());
+
+            List<String> pluginNameList = runner.getPluginNameList();
+            if (!CollectionUtils.isNullOrEmpty(pluginNameList)) {
+                basePlugins = new ArrayList<>();
+                for (String pluginName : pluginNameList) {
+                    // 插件名来自配置字符串，拼错只能在运行期抛 BeansException；且无 null 兜底
+                    BasePlugin basePlugin = SpringUtil.getBean(pluginName, BasePlugin.class);
+                    basePlugins.add(basePlugin);
+                }
             }
         }
-        return new InMemoryRunner(baseAgent,appName,basePlugins);
+
+        return Runner.builder()
+                .agent(baseAgent)
+                .appName(appName)
+                .plugins(basePlugins)
+                .sessionService(sqliteSessionService)
+                .build();
     }
 
     /**

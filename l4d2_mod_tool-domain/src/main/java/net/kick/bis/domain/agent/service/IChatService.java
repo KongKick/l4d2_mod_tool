@@ -5,7 +5,7 @@ package net.kick.bis.domain.agent.service;
  * 所属领域：agent（默认未启用：ai.agent.config.enabled=false；启用后会话依赖已装配的 Runner）。
  * 关键依赖：ADK 的 Event/Flowable（流式返回类型直接暴露框架类型）。
  * 被谁调用：trigger 模块 AgentServiceController（HTTP 接口，Spring 注入实现）。
- * 数据来源/去向：HTTP 请求 → ChatCommandEntity → InMemoryRunner；返回事件文本/事件流。
+ * 数据来源/去向：HTTP 请求 → ChatCommandEntity → ADK Runner（会话服务 = SqliteSessionService）；返回事件文本/事件流。
  * 结构说明：接口方法既接受散参数也接受命令对象，两种入口并存。
  */
 
@@ -13,15 +13,17 @@ import com.google.adk.events.Event;
 import io.reactivex.rxjava3.core.Flowable;
 import net.kick.bis.domain.agent.model.entity.ChatCommandEntity;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
+import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
 
 import java.util.List;
 
 /**
- * 会话服务接口：查询智能体列表、创建会话，并以同步或流式方式发送消息
+ * 会话服务接口：查询智能体列表、创建/管理会话、以同步或流式方式发送消息
  *
- * <p>职责边界：只定义会话能力；实现负责与服务端 Runner/会话映射。
+ * <p>职责边界：只定义会话能力；实现负责与 Runner/持久化会话服务交互。
  * <p>生命周期：实现为 Spring 单例。
- * <p>线程安全：取决于实现（会话映射保存在 AgentRuntime 内部，按运行实例隔离）。
+ * <p>线程安全：取决于实现（会话与轮次均持久化到 SQLite，并发写由会话表 version 乐观锁保护）。
  */
 public interface IChatService {
 
@@ -33,15 +35,52 @@ public interface IChatService {
     List<AiAgentRuntime> queryAiAgentConfigList();
 
     /**
-     * 创建会话返回会话 id。
+     * 创建一条新的持久化会话并返回会话 id。
      *
-     * @param agentId 智能体 id（用于定位已注册的 Runner）
-     * @param userId 用户 id（复用键）
-     * @return 会话 id；同一 userId 已存在会话时返回旧 id
-     * @throws net.kick.bis.types.exception.AppException 智能体未注册时抛 NOT_F0UND_AGENT
-     * 副作用：首次调用会在 Runner 的会话服务中创建会话。
+     * @param agentId 智能体 id（用于定位已注册的 Runner，并绑定到会话）
+     * @param userId  用户 id
+     * @return 新建的会话 id（每次调用都是新会话，不复用旧会话）
+     * @throws net.kick.bis.types.exception.AppException 智能体未注册或不可用时抛 NOT_F0UND_AGENT
+     * 副作用：在 ai_chat_session 表新增一条会话并回填 agent_id。
      */
     String createSession(String agentId, String userId);
+
+    /**
+     * 查询某智能体下某用户的会话列表（只含已有消息的会话），按最后消息时间倒序。
+     *
+     * @param agentId 智能体 id
+     * @param userId  用户 id
+     * @return 会话记录列表；没有时返回空列表
+     */
+    List<AiChatSessionRecord> listSessions(String agentId, String userId);
+
+    /**
+     * 查询某会话的全部对话轮次（用户提问 + 助手回答投影），按时间升序。
+     *
+     * @param sessionId 会话 id
+     * @return 轮次记录列表；没有时返回空列表
+     */
+    List<AiChatTurnRecord> listTurns(String sessionId);
+
+    /**
+     * 重命名会话标题。
+     *
+     * @param sessionId 会话 id
+     * @param title     新标题
+     * @throws net.kick.bis.types.exception.AppException 参数为空或会话不存在时抛出
+     * 副作用：更新 ai_chat_session.title。
+     */
+    void renameSession(String sessionId, String title);
+
+    /**
+     * 逻辑删除会话（带归属校验）。
+     *
+     * @param sessionId 会话 id
+     * @param userId    用户 id
+     * @throws net.kick.bis.types.exception.AppException 会话不存在、已删除或不属于该用户时抛出
+     * 副作用：逻辑删除 ai_chat_session 一行。
+     */
+    void deleteSession(String sessionId, String userId);
 
     /**
      * 发送消息（会话由服务端按 userId 解析）。

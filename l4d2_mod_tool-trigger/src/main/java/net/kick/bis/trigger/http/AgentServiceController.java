@@ -17,6 +17,8 @@ import net.kick.bis.api.IAgentService;
 import net.kick.bis.api.dto.*;
 import net.kick.bis.api.response.Response;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
+import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
 import net.kick.bis.domain.agent.service.IChatService;
 import net.kick.bis.trigger.http.converter.AgentServiceDtoConverter;
 import net.kick.bis.types.common.Constants;
@@ -260,6 +262,140 @@ public class AgentServiceController implements IAgentService {
     }
 
     /**
+     * 查询历史会话列表（只含已有消息的会话，按最后消息时间倒序）。
+     *
+     * @param requestDTO agentId / userId 必填
+     * @return 会话摘要列表；参数为空返回 PARAM_IS_NULL；AppException 透传；其他异常返回 UN_ERROR
+     * 异常：内部捕获，不向外抛出
+     * 副作用：只读 ai_chat_session 表
+     */
+    @Override
+    @PostMapping("/listChatSessions")
+    public Response<List<ChatSessionSummaryDTO>> listChatSessions(@RequestBody ListChatSessionsRequestDTO requestDTO) {
+        try {
+            if (requestDTO == null || StringUtils.isBlank(requestDTO.getAgentId()) || StringUtils.isBlank(requestDTO.getUserId())) {
+                return Response.error(ResponseCode.PARAM_IS_NULL.getCode(), ResponseCode.PARAM_IS_NULL.getInfo());
+            }
+            List<AiChatSessionRecord> sessions = chatService.listSessions(requestDTO.getAgentId(), requestDTO.getUserId());
+            List<ChatSessionSummaryDTO> list = sessions.stream()
+                    .filter(Objects::nonNull)
+                    .map(dtoConverter::toChatSessionSummaryDTO)
+                    .filter(Objects::nonNull)
+                    .toList();
+            return Response.success(list);
+        } catch (AppException e) {
+            return Response.<List<ChatSessionSummaryDTO>>builder()
+                    .code(e.getCode())
+                    .info(e.getInfo())
+                    .build();
+        } catch (Exception e) {
+            log.error("查询会话列表失败", e);
+            return Response.<List<ChatSessionSummaryDTO>>builder()
+                    .code(ResponseCode.UN_ERROR.getCode())
+                    .info(ResponseCode.UN_ERROR.getInfo())
+                    .build();
+        }
+    }
+
+    /**
+     * 查询某会话的全部对话轮次（用于切换历史会话时回填消息）。
+     *
+     * @param requestDTO sessionId 必填
+     * @return 轮次列表（按时间升序）；参数为空返回 PARAM_IS_NULL；AppException 透传；其他异常返回 UN_ERROR
+     * 异常：内部捕获，不向外抛出
+     * 副作用：只读 ai_chat_turn 表
+     */
+    @Override
+    @PostMapping("/listSessionTurns")
+    public Response<List<ChatTurnDTO>> listSessionTurns(@RequestBody ChatSessionIdRequestDTO requestDTO) {
+        try {
+            if (requestDTO == null || StringUtils.isBlank(requestDTO.getSessionId())) {
+                return Response.error(ResponseCode.PARAM_IS_NULL.getCode(), ResponseCode.PARAM_IS_NULL.getInfo());
+            }
+            List<AiChatTurnRecord> turns = chatService.listTurns(requestDTO.getSessionId());
+            List<ChatTurnDTO> list = turns.stream()
+                    .filter(Objects::nonNull)
+                    .map(dtoConverter::toChatTurnDTO)
+                    .filter(Objects::nonNull)
+                    .toList();
+            return Response.success(list);
+        } catch (AppException e) {
+            return Response.<List<ChatTurnDTO>>builder()
+                    .code(e.getCode())
+                    .info(e.getInfo())
+                    .build();
+        } catch (Exception e) {
+            log.error("查询会话轮次失败", e);
+            return Response.<List<ChatTurnDTO>>builder()
+                    .code(ResponseCode.UN_ERROR.getCode())
+                    .info(ResponseCode.UN_ERROR.getInfo())
+                    .build();
+        }
+    }
+
+    /**
+     * 重命名会话标题。
+     *
+     * @param requestDTO sessionId / title 必填
+     * @return true 表示成功；参数为空返回 PARAM_IS_NULL；会话不存在等 AppException 透传；其他异常返回 UN_ERROR
+     * 异常：内部捕获，不向外抛出
+     * 副作用：更新 ai_chat_session.title
+     */
+    @Override
+    @PostMapping("/renameChatSession")
+    public Response<Boolean> renameChatSession(@RequestBody RenameChatSessionRequestDTO requestDTO) {
+        try {
+            if (requestDTO == null || StringUtils.isBlank(requestDTO.getSessionId()) || StringUtils.isBlank(requestDTO.getTitle())) {
+                return Response.error(ResponseCode.PARAM_IS_NULL.getCode(), ResponseCode.PARAM_IS_NULL.getInfo());
+            }
+            chatService.renameSession(requestDTO.getSessionId(), requestDTO.getTitle());
+            return Response.success(true);
+        } catch (AppException e) {
+            return Response.<Boolean>builder()
+                    .code(e.getCode())
+                    .info(e.getInfo())
+                    .build();
+        } catch (Exception e) {
+            log.error("重命名会话失败", e);
+            return Response.<Boolean>builder()
+                    .code(ResponseCode.UN_ERROR.getCode())
+                    .info(ResponseCode.UN_ERROR.getInfo())
+                    .build();
+        }
+    }
+
+    /**
+     * 逻辑删除会话（带 userId 归属校验）。
+     *
+     * @param requestDTO sessionId / userId 必填
+     * @return true 表示成功；参数为空返回 PARAM_IS_NULL；会话不存在或无权操作等 AppException 透传；其他异常返回 UN_ERROR
+     * 异常：内部捕获，不向外抛出
+     * 副作用：逻辑删除 ai_chat_session 一行
+     */
+    @Override
+    @PostMapping("/deleteChatSession")
+    public Response<Boolean> deleteChatSession(@RequestBody DeleteChatSessionRequestDTO requestDTO) {
+        try {
+            if (requestDTO == null || StringUtils.isBlank(requestDTO.getSessionId()) || StringUtils.isBlank(requestDTO.getUserId())) {
+                return Response.error(ResponseCode.PARAM_IS_NULL.getCode(), ResponseCode.PARAM_IS_NULL.getInfo());
+            }
+            chatService.deleteSession(requestDTO.getSessionId(), requestDTO.getUserId());
+            return Response.success(true);
+        } catch (AppException e) {
+            return Response.<Boolean>builder()
+                    .code(e.getCode())
+                    .info(e.getInfo())
+                    .build();
+        } catch (Exception e) {
+            log.error("删除会话失败", e);
+            return Response.<Boolean>builder()
+                    .code(ResponseCode.UN_ERROR.getCode())
+                    .info(ResponseCode.UN_ERROR.getInfo())
+                    .build();
+        }
+    }
+
+    /**
      * 从 ADK 事件中拆分思考文本与正式回答文本（忽略工具调用/工具响应等非文本 Part）。
      */
     private static ExtractedText extractEventText(Event event) {
@@ -322,9 +458,15 @@ public class AgentServiceController implements IAgentService {
      * 发送错误帧并结束响应：前端收到后按普通异常展示请求失败原因。
      */
     private static void sendErrorAndComplete(ResponseBodyEmitter emitter, Throwable error) {
-        String message = error == null || StringUtils.isBlank(error.getMessage())
-                ? "对话失败"
-                : error.getMessage();
+        // AppException 的提示文案在 info 字段（不写入 Throwable.message），优先取它，前端才能看到“会话不存在或已删除”这类具体原因
+        String message;
+        if (error instanceof AppException appException && StringUtils.isNotBlank(appException.getInfo())) {
+            message = appException.getInfo();
+        } else if (error == null || StringUtils.isBlank(error.getMessage())) {
+            message = "对话失败";
+        } else {
+            message = error.getMessage();
+        }
         try {
             String payload = "{\"type\":\"error\",\"message\":\"" + escapeJson(message) + "\"}";
             byte[] bytes = ("data: " + payload + "\n\n").getBytes(StandardCharsets.UTF_8);

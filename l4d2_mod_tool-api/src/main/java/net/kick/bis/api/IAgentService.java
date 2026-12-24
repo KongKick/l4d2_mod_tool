@@ -48,4 +48,32 @@ public interface IAgentService {
      */
     ResponseBodyEmitter chatStream(ChatRequestDTO requestDTO);
 
+    /**
+     * 查询某智能体下某用户的历史会话列表（只含已有消息的会话，按最后消息时间倒序）
+     * @param requestDTO agentId、userId 必填
+     * @return 会话摘要列表
+     */
+    Response<List<ChatSessionSummaryDTO>> listChatSessions(ListChatSessionsRequestDTO requestDTO);
+
+    /**
+     * 查询某会话的全部对话轮次（用户提问 + 助手回答投影，按时间升序）
+     * @param requestDTO sessionId 必填
+     * @return 轮次列表
+     */
+    Response<List<ChatTurnDTO>> listSessionTurns(ChatSessionIdRequestDTO requestDTO);
+
+    /**
+     * 重命名会话标题
+     * @param requestDTO sessionId、title 必填
+     * @return 是否成功
+     */
+    Response<Boolean> renameChatSession(RenameChatSessionRequestDTO requestDTO);
+
+    /**
+     * 逻辑删除会话（需 userId 与会话归属一致）
+     * @param requestDTO sessionId、userId 必填
+     * @return 是否成功
+     */
+    Response<Boolean> deleteChatSession(DeleteChatSessionRequestDTO requestDTO);
+
 }

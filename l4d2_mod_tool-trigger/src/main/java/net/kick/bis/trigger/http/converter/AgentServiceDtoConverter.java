@@ -2,11 +2,18 @@ package net.kick.bis.trigger.http.converter;
 
 import net.kick.bis.api.dto.AiAgentConfigResponseDTO;
 import net.kick.bis.api.dto.ChatResponseDTO;
+import net.kick.bis.api.dto.ChatSessionSummaryDTO;
+import net.kick.bis.api.dto.ChatTurnDTO;
 import net.kick.bis.api.dto.CreateSessionResponseDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
+import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * 智能体服务 领域模型 / 返回值 → API DTO 的映射。
@@ -40,5 +47,46 @@ public class AgentServiceDtoConverter {
         ChatResponseDTO chatResponseDTO = new ChatResponseDTO();
         chatResponseDTO.setContent(content);
         return chatResponseDTO;
+    }
+
+    /** 会话记录 → 会话摘要 DTO；null 入参返回 null */
+    public ChatSessionSummaryDTO toChatSessionSummaryDTO(AiChatSessionRecord record) {
+        if (record == null) {
+            return null;
+        }
+        ChatSessionSummaryDTO dto = new ChatSessionSummaryDTO();
+        dto.setSessionId(record.getSessionId());
+        dto.setTitle(record.getTitle());
+        dto.setEventCount(record.getEventCount());
+        dto.setLastMessageAt(record.getLastMessageAt());
+        dto.setCreatedAt(toEpochMilli(record.getCreateTime()));
+        return dto;
+    }
+
+    /** 轮次记录 → 轮次 DTO；null 入参返回 null */
+    public ChatTurnDTO toChatTurnDTO(AiChatTurnRecord record) {
+        if (record == null) {
+            return null;
+        }
+        ChatTurnDTO dto = new ChatTurnDTO();
+        dto.setTurnId(record.getId());
+        dto.setUserText(record.getUserText());
+        dto.setAssistantText(record.getAssistantText());
+        dto.setThinkingText(record.getThinkingText());
+        dto.setStatus(record.getStatus());
+        dto.setErrorMessage(record.getErrorMessage());
+        dto.setPromptTokens(record.getPromptTokens());
+        dto.setCompletionTokens(record.getCompletionTokens());
+        dto.setCreatedAt(toEpochMilli(record.getCreateTime()));
+        dto.setFinishTime(toEpochMilli(record.getFinishTime()));
+        return dto;
+    }
+
+    /** LocalDateTime → epoch 毫秒（按系统默认时区，与 SQLite 中存储的本地时间一致）；null 原样返回 null */
+    private static Long toEpochMilli(LocalDateTime time) {
+        if (time == null) {
+            return null;
+        }
+        return time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 }
