@@ -126,6 +126,16 @@ public interface IAiChatSessionRepository {
     boolean fillTitleIfBlank(String sessionId, String title);
 
     /**
+     * 仅当当前标题等于 expectedTitle 时清空标题（用于首轮被编辑/重新生成后让下次发送重新生成标题）。
+     *
+     * @param sessionId     会话 ID
+     * @param expectedTitle 期望匹配的当前标题（自动生成标题）
+     * @return true 表示已清空；false 表示标题不匹配（可能被手动重命名）或会话不存在/已删除
+     * 副作用：更新 ai_chat_session 表一行的 title / update_time
+     */
+    boolean clearTitleIfMatches(String sessionId, String expectedTitle);
+
+    /**
      * 会话回滚的原子落库（同一事务）：截断事件 → 清理被丢弃的轮次 → 回退会话状态并按 CAS 递增版本。
      *
      * <p>三步必须原子：任何一步失败整体回滚，避免出现“事件删了但状态没退”或“轮次还在但事件没了”。

@@ -60,9 +60,11 @@ public interface IChatService {
      * 查询某会话的全部对话轮次（用户提问 + 助手回答投影），按时间升序。
      *
      * @param sessionId 会话 id
+     * @param userId    用户 id（需与会话归属一致，防止仅凭 sessionId 越权读取历史）
      * @return 轮次记录列表；没有时返回空列表
+     * @throws net.kick.bis.types.exception.AppException 参数为空、会话不存在或无权操作时抛出
      */
-    List<AiChatTurnRecord> listTurns(String sessionId);
+    List<AiChatTurnRecord> listTurns(String sessionId, String userId);
 
     /**
      * 重命名会话标题。
@@ -100,6 +102,18 @@ public interface IChatService {
      * 副作用：删除 ai_chat_event 行、逻辑删除 ai_chat_turn 行、更新 ai_chat_session 状态与版本。
      */
     AiChatRewindResult rewindTurn(String sessionId, String userId, String turnId, ChatRewindMode mode);
+
+    /**
+     * 回滚会话并可选恢复被删除轮次造成的本地文件副作用。
+     *
+     * @param sessionId    会话 id
+     * @param userId       用户 id（需与会话归属一致）
+     * @param turnId       目标轮次 id
+     * @param mode         回滚模式：EDIT / REGENERATE / ROLLBACK_TO
+     * @param restoreFiles 是否按写前快照恢复被删除轮次涉及的文件
+     * @return 回滚结果（含文件恢复摘要）
+     */
+    AiChatRewindResult rewindTurn(String sessionId, String userId, String turnId, ChatRewindMode mode, boolean restoreFiles);
 
     /**
      * 发送消息（会话由服务端按 userId 解析）。

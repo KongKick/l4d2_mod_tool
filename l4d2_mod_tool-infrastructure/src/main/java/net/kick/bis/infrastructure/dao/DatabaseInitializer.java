@@ -27,13 +27,13 @@ import java.util.Map;
 @Order(0)
 public class DatabaseInitializer implements ApplicationRunner {
 
-    private static final int SCHEMA_VERSION = 23;
+    private static final int SCHEMA_VERSION = 26;
 
     private static final List<String> TABLES = List.of(
             "mod_tag", "mod_tag_secondary", "app_config", "server", "recent_server",
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
             "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config",
-            "ai_chat_session", "ai_chat_turn");
+            "ai_chat_session", "ai_chat_turn", "ai_chat_tool_backup");
 
     /**
      * 只有这 4 张表历史上用过 created_at / updated_at 作为审计列。
@@ -54,7 +54,7 @@ public class DatabaseInitializer implements ApplicationRunner {
             "problem_scan_session", "problem_scan_item", "mod_meta", "snapshot",
             "recycle_item", "mod_identity", "download_task", "watch_later", "ai_agent_config",
             "ai_model_provider", "ai_model",
-            "ai_chat_session", "ai_chat_event", "ai_chat_turn");
+            "ai_chat_session", "ai_chat_event", "ai_chat_turn", "ai_chat_tool_backup");
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -327,6 +327,7 @@ public class DatabaseInitializer implements ApplicationRunner {
                     mcp_overridden BIT NOT NULL DEFAULT 0,     -- YAML 同步时是否保留用户自定义的 MCP 列表
                     skill_overridden BIT NOT NULL DEFAULT 0,   -- YAML 同步时是否保留用户自定义的技能列表
                     model_overridden BIT NOT NULL DEFAULT 0,   -- YAML 同步时是否保留用户自定义的模型接入配置
+                    workflow_overridden BIT NOT NULL DEFAULT 0, -- YAML 同步时是否保留已编排的子智能体、工作流与入口
                     prompt_hidden BIT NOT NULL DEFAULT 0,      -- 提示词是否隐藏（继承自 YAML 提示词的自定义配置仍脱敏）
                     create_time TEXT,                    -- 创建时间（ISO-8601）
                     update_time TEXT,                    -- 最后更新时间（ISO-8601）
@@ -423,6 +424,45 @@ public class DatabaseInitializer implements ApplicationRunner {
                     ON ai_chat_turn(session_id, user_seq)
                 """);
         jdbcTemplate.execute("""
+                -- 智能体工具文件备份表：写工具执行前保存目标文件快照，供轮次回滚时恢复本地文件
+                CREATE TABLE IF NOT EXISTS ai_chat_tool_backup (
+                    id TEXT PRIMARY KEY,                  -- 备份记录 ID（UUID）
+                    session_id TEXT NOT NULL,             -- 所属会话 ID
+                    turn_id TEXT NOT NULL,                -- 所属轮次 ID（关联 ai_chat_turn.id）
+                    tool_name TEXT,                       -- 触发备份的工具名
+                    tool_call_order INTEGER NOT NULL DEFAULT 0, -- 本轮内工具调用顺序（用于排查）
+                    target_path TEXT NOT NULL,            -- 被修改文件的规范化绝对路径
+                    backup_rel_path TEXT,                 -- 写前快照相对路径（相对 backups/agent 目录；原本不存在时为 NULL）
+                    existed_before BIT NOT NULL DEFAULT 0,-- 写前目标是否存在：1 存在，0 原本不存在（回滚时需删除）
+                    file_size INTEGER,                    -- 写前文件大小（字节）
+                    before_sha256 TEXT,                   -- 写前内容 SHA-256
+                    after_sha256 TEXT,                    -- 工具执行后内容 SHA-256（用于回滚冲突检测）
+                    after_size INTEGER,                   -- 工具执行后文件大小（字节）
+                    after_existed BIT,                    -- 工具执行后目标是否存在：1 存在，0 不存在（NULL 兼容旧数据，按 after_sha256 判断）
+                    effect_kind TEXT DEFAULT 'file',      -- 记录类型：file 文件路径快照 / metadata 数据库元数据快照 / unsupported 不可逆操作标记
+                    metadata_before_json TEXT,            -- effect_kind=metadata 时的执行前元数据快照（JSON）
+                    metadata_after_json TEXT,             -- effect_kind=metadata 时的执行后补充信息（JSON，如新增回收站条目 ID）
+                    status TEXT,                          -- 状态：pending / applied / partial / failed / restored / skipped_conflict / unsupported
+                    error_message TEXT,                   -- 备份或工具执行错误信息
+                    restore_time TEXT,                    -- 文件恢复时间（ISO-8601）
+                    create_time TEXT,                     -- 创建时间（ISO-8601）
+                    update_time TEXT,                     -- 最后更新时间（ISO-8601）
+                    deleted BIT NOT NULL DEFAULT 0        -- 逻辑删除：0 未删除，1 已删除
+                )
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ai_chat_tool_backup_session
+                    ON ai_chat_tool_backup(session_id, turn_id)
+                """);
+        jdbcTemplate.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ai_chat_tool_backup_turn
+                    ON ai_chat_tool_backup(turn_id)
+                """);
+        jdbcTemplate.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS uk_ai_chat_tool_backup_turn_path
+                    ON ai_chat_tool_backup(turn_id, target_path)
+                """);
+        jdbcTemplate.execute("""
                 -- schema 版本表：每完成一次结构变更插入一条
                 CREATE TABLE IF NOT EXISTS schema_version (
                     version INTEGER PRIMARY KEY,           -- 版本号，从 1 递增
@@ -442,6 +482,11 @@ public class DatabaseInitializer implements ApplicationRunner {
             ensureColumn(table, "update_time", "TEXT");
             ensureColumn(table, "deleted", "BIT NOT NULL DEFAULT 0");
         }
+        // v25：ai_chat_tool_backup 扩展为「文件路径快照 + 元数据快照 + 不可逆标记」统一效果日志
+        ensureColumn("ai_chat_tool_backup", "after_existed", "BIT");
+        ensureColumn("ai_chat_tool_backup", "effect_kind", "TEXT DEFAULT 'file'");
+        ensureColumn("ai_chat_tool_backup", "metadata_before_json", "TEXT");
+        ensureColumn("ai_chat_tool_backup", "metadata_after_json", "TEXT");
         // 后加的列：老库需要补列，否则 BaseMapper 查询会因缺列报错
         ensureColumn("mod_meta", "file_path", "TEXT");
         ensureColumn("mod_meta", "disabled", "BIT NOT NULL DEFAULT 0");
@@ -453,6 +498,7 @@ public class DatabaseInitializer implements ApplicationRunner {
         ensureColumn("ai_agent_config", "mcp_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "skill_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "model_overridden", "BIT NOT NULL DEFAULT 0");
+        ensureColumn("ai_agent_config", "workflow_overridden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "prompt_hidden", "BIT NOT NULL DEFAULT 0");
         ensureColumn("ai_agent_config", "model_provider_id", "INTEGER");
     }
@@ -646,6 +692,9 @@ public class DatabaseInitializer implements ApplicationRunner {
         jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_session_list");
         jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_event_session");
         jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_turn_session");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_tool_backup_session");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS idx_ai_chat_tool_backup_turn");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS uk_ai_chat_tool_backup_turn_path");
 
         List<String> legacyNames = new ArrayList<>();
         for (String table : needsRebuild) {
@@ -674,7 +723,8 @@ public class DatabaseInitializer implements ApplicationRunner {
     private static final Map<String, List<String>> COMMENTED_ADDED_COLUMNS = Map.of(
             "mod_meta", List.of("file_path", "disabled"),
             "mod_tag", List.of("hidden"),
-            "download_task", List.of("file_last_modified"));
+            "download_task", List.of("file_last_modified"),
+            "ai_agent_config", List.of("workflow_overridden"));
 
     /**
      * 判断后加列是否缺少注释。

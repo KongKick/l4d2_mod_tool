@@ -17,19 +17,25 @@ import com.google.adk.models.LlmResponse;
 import com.google.adk.models.springai.error.SpringAIErrorMapper;
 import com.google.adk.models.springai.observability.SpringAIObservabilityHandler;
 import com.google.adk.models.springai.properties.SpringAIProperties;
+import com.google.genai.types.GenerateContentConfig;
 import io.reactivex.rxjava3.core.BackpressureStrategy;
 import io.reactivex.rxjava3.core.Flowable;
+import net.kick.bis.domain.agent.service.toolbackup.ToolBackupContextKeys;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.StreamingChatModel;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.util.StringUtils;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -207,12 +213,67 @@ public class SimSpringAI extends BaseLlm {
         }
     }
 
+    /**
+     * 把 ADK LlmRequest 转换为 Spring AI Prompt，并在存在轮次上下文标签时把 turnId/sessionId 注入 ToolContext。
+     *
+     * <p>每次请求都从模型默认 options 复制一份，避免并发会话共享同一个 options 时互相覆盖 toolContext；
+     * 默认 options 上的本地 MCP 工具回调会随 copy 保留，从而让 FileBackupToolCallback 能拿到当前轮次 ID。
+     */
+    private Prompt buildPrompt(LlmRequest llmRequest) {
+        Prompt prompt = messageConverter.toLlmPrompt(llmRequest);
+        Map<String, String> labels = llmRequest.config()
+                .flatMap(GenerateContentConfig::labels)
+                .orElse(Map.of());
+        String turnId = labels.get(ToolBackupContextKeys.LABEL_TURN_ID);
+        String sessionId = labels.get(ToolBackupContextKeys.LABEL_SESSION_ID);
+        String agentId = labels.get(ToolBackupContextKeys.LABEL_AGENT_ID);
+        if (!StringUtils.hasText(turnId) && !StringUtils.hasText(sessionId) && !StringUtils.hasText(agentId)) {
+            return prompt;
+        }
+        ChatOptions defaults = null;
+        if (chatModel != null) {
+            defaults = chatModel.getDefaultOptions();
+        } else if (streamingChatModel instanceof ChatModel model) {
+            defaults = model.getDefaultOptions();
+        }
+        if (!(defaults instanceof ToolCallingChatOptions defaultsTool)) {
+            return prompt;
+        }
+        ToolCallingChatOptions options = defaultsTool.copy();
+        Map<String, Object> toolContext = new HashMap<>();
+        if (options.getToolContext() != null) {
+            toolContext.putAll(options.getToolContext());
+        }
+        ChatOptions promptOptions = prompt.getOptions();
+        if (promptOptions instanceof ToolCallingChatOptions promptTool) {
+            if (promptTool.getToolContext() != null) {
+                toolContext.putAll(promptTool.getToolContext());
+            }
+            // ADK 工具分支会显式关闭 Spring AI 内部工具执行；保留该分支的配置，避免破坏 ADK 工具调用语义
+            if (promptTool.getToolCallbacks() != null && !promptTool.getToolCallbacks().isEmpty()) {
+                options.setToolCallbacks(promptTool.getToolCallbacks());
+                options.setInternalToolExecutionEnabled(promptTool.getInternalToolExecutionEnabled());
+            }
+        }
+        if (StringUtils.hasText(turnId)) {
+            toolContext.put(ToolBackupContextKeys.TOOL_CONTEXT_TURN_ID, turnId);
+        }
+        if (StringUtils.hasText(sessionId)) {
+            toolContext.put(ToolBackupContextKeys.TOOL_CONTEXT_SESSION_ID, sessionId);
+        }
+        if (StringUtils.hasText(agentId)) {
+            toolContext.put(ToolBackupContextKeys.TOOL_CONTEXT_AGENT_ID, agentId);
+        }
+        options.setToolContext(toolContext);
+        return new Prompt(prompt.getInstructions(), options);
+    }
+
     private Flowable<LlmResponse> generateContent(LlmRequest llmRequest) {
         SpringAIObservabilityHandler.RequestContext context =
                 observabilityHandler.startRequest(model(), "chat");
 
         try {
-            Prompt prompt = messageConverter.toLlmPrompt(llmRequest);
+            Prompt prompt = buildPrompt(llmRequest);
             observabilityHandler.logRequest(prompt.toString(), model());
 
             ChatResponse chatResponse = chatModel.call(prompt);
@@ -247,7 +308,7 @@ public class SimSpringAI extends BaseLlm {
                     final List<ToolCallAccumulator> toolAccumulators = new ArrayList<>();
                     final AtomicReference<Disposable> subscriptionRef = new AtomicReference<>();
                     try {
-                        Prompt prompt = messageConverter.toLlmPrompt(llmRequest);
+                        Prompt prompt = buildPrompt(llmRequest);
                         observabilityHandler.logRequest(prompt.toString(), model());
 
                         Flux<ChatResponse> responseFlux = streamingChatModel.stream(prompt);

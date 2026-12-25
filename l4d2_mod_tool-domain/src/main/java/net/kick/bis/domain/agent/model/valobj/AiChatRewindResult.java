@@ -28,4 +28,7 @@ public class AiChatRewindResult {
 
     /** 目标轮次的用户提问文本（编辑重发/重新生成时前端可直接复用） */
     private String userText;
+
+    /** 本次回滚的文件恢复结果（仅 restoreFiles=true 时有值） */
+    private AiChatFileRestoreResult fileRestore;
 }

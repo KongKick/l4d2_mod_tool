@@ -25,4 +25,7 @@ public class RewindChatSessionResponseDTO {
 
     /** 被逻辑删除的轮次数（ai_chat_turn 标记删除） */
     private Integer removedTurnCount;
+
+    /** 文件恢复结果（仅请求 restoreFiles=true 时返回） */
+    private RewindFileRestoreDTO fileRestore;
 }

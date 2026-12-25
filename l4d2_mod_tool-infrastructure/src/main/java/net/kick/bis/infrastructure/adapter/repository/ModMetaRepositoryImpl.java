@@ -111,6 +111,33 @@ public class ModMetaRepositoryImpl implements IModMetaRepository {
     }
 
     @Override
+    public void restoreMeta(ModMetaCache cache) {
+        if (cache == null || cache.getMeta() == null) {
+            return;
+        }
+        ModMeta meta = cache.getMeta();
+        LocalDateTime now = LocalDateTime.now();
+        modMetaMapper.upsert(ModMetaPO.builder()
+                .fileName(key(cache.getCacheKey()))
+                .filePath(cache.getFilePath())
+                .sizeBytes(meta.getParsedSizeBytes())
+                .lastModified(meta.getParsedLastModified())
+                .vpkVersion(meta.getVpkVersion())
+                .fileCount(meta.getFileCount())
+                .primaryTag(meta.getPrimaryTag())
+                .secondaryTags(writeSecondary(meta.getSecondaryTags()))
+                .title(meta.getTitle())
+                .author(meta.getAuthor())
+                .version(meta.getVersion())
+                .description(meta.getDescription())
+                .parseError(meta.getParseError())
+                .disabled(cache.isDisabled())
+                .createTime(now)
+                .updateTime(now)
+                .build());
+    }
+
+    @Override
     public void deleteMetaExcept(List<String> keepFileNames) {
         if (keepFileNames == null || keepFileNames.isEmpty()) {
             // 全量为空时不清理：可能是 addons 目录暂时不可读，避免误删全部缓存

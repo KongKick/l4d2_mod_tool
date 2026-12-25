@@ -740,6 +740,15 @@ public class VpkContentService implements IVpkContentService {
     }
 
     @Override
+    public java.nio.file.Path getEditSessionSourcePath(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        VpkEditSession session = sessions.get(sessionId);
+        return session == null ? null : session.source();
+    }
+
+    @Override
     public void cancel(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return;

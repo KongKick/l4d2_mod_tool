@@ -82,4 +82,24 @@ public interface AiChatTurnMapper extends BaseMapper<AiChatTurnPO> {
              WHERE id = #{id} AND deleted = 0
             """)
     int logicalDeleteById(@Param("id") String id, @Param("now") LocalDateTime now);
+
+    /**
+     * 启动补偿：把所有遗留的 streaming 轮次标记为 failed。
+     *
+     * <p>应用启动时不可能存在真正仍在生成的轮次，表里残留的 streaming 一定是上次进程被强杀/崩溃留下的，
+     * 统一回填失败原因与结束时间，避免前端一直显示“生成中”。
+     *
+     * @param errorMessage 失败原因
+     * @param now          结束/更新时间
+     * @return 受影响行数（补偿的轮次数）
+     */
+    @Update("""
+            UPDATE ai_chat_turn
+               SET status = 'failed',
+                   error_message = #{errorMessage},
+                   finish_time = #{now},
+                   update_time = #{now}
+             WHERE status = 'streaming' AND deleted = 0
+            """)
+    int failAllStreaming(@Param("errorMessage") String errorMessage, @Param("now") LocalDateTime now);
 }

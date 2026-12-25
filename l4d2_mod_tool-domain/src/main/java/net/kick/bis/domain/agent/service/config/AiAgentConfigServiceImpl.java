@@ -17,6 +17,8 @@ import net.kick.bis.domain.agent.model.valobj.AiAgentConfigRecord;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiAgentWorkflowApplyResult;
+import net.kick.bis.domain.agent.model.valobj.AiAgentWorkflowPlan;
 import net.kick.bis.domain.agent.model.valobj.AiModelProvider;
 import net.kick.bis.domain.agent.service.IAiAgentConfigService;
 import net.kick.bis.domain.agent.service.IArmoryService;
@@ -27,6 +29,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +47,12 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
 
     private static final Pattern AGENT_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final int MAX_ERROR_LENGTH = 500;
+    /** AI 编排方案的防护上限：避免一次工具调用写入超大配置或配置过长的循环 */
+    private static final int MAX_PLAN_AGENTS = 50;
+    private static final int MAX_PLAN_WORKFLOWS = 30;
+    private static final int MAX_PLAN_SUB_AGENTS = 20;
+    private static final int MAX_PLAN_LOOP_ITERATIONS = 20;
+    private static final int MAX_PLAN_NODE_NAME_LENGTH = 64;
     /** 与前端/转换器一致的提示词脱敏占位：保存时由服务端用来源真实提示词替换 */
     private static final String MASKED_INSTRUCTION = "【提示词已脱敏】";
 
@@ -164,7 +173,8 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                 submittedConfig.setIsEnabled(Boolean.TRUE);
             }
             if (StringUtils.isBlank(submittedConfig.getAppName())) {
-                submittedConfig.setAppName("agent-" + agentId);
+                // ADK App.Builder 要求合法标识符（仅字母、数字、下划线），不能使用带连字符的旧格式 agent-<id>
+                submittedConfig.setAppName("agent_" + agentId);
             }
             if (submittedConfig.getModule() == null) {
                 throw new IllegalArgumentException("缺少模块配置");
@@ -383,7 +393,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
             record.setRevision(nextRevision);
             configRepository.upsert(record);
 
-            // 只替换运行登记对象中的名称，复用原 Runner 与会话映射，避免不必要的重新装配
+            // 只替换运行登记对象中的名称，复用原 Runner（会话已持久化到 SQLite，不再持有内存会话映射），避免不必要的重新装配
             AiAgentRuntime runtime = runtimeRegistry.get(agentId);
             if (runtime != null && runtime.getRegister() != null) {
                 AiAgentRegisterVO oldRegister = runtime.getRegister();
@@ -401,7 +411,6 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                         .status(runtime.getStatus())
                         .error(runtime.getError())
                         .loadedAt(runtime.getLoadedAt())
-                        .userSessions(runtime.getUserSessions())
                         .build());
             }
             log.info("智能体名称已更新：agentId={}, revision={}", agentId, nextRevision);
@@ -619,6 +628,291 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
     }
 
     @Override
+    public AiAgentWorkflowApplyResult applyWorkflowPlan(String agentId, AiAgentWorkflowPlan plan) {
+        validateAgentId(agentId);
+        if (plan == null) {
+            throw new IllegalArgumentException("工作流编排方案不能为空");
+        }
+        if (plan.getAgents() == null || plan.getAgents().isEmpty()) {
+            throw new IllegalArgumentException("工作流编排方案至少需要一个子智能体");
+        }
+        ReentrantLock lock = lockFor(agentId);
+        lock.lock();
+        try {
+            AiAgentConfigRecord record = configRepository.findByAgentId(agentId);
+            if (record == null || record.getConfig() == null || record.getConfig().getAgent() == null) {
+                throw new IllegalArgumentException("智能体配置不存在：" + agentId);
+            }
+            resolveModelBinding(record);
+            int currentRevision = record.getRevision() == null ? 0 : record.getRevision();
+            if (plan.getExpectedRevision() != null && !Objects.equals(plan.getExpectedRevision(), currentRevision)) {
+                throw new IllegalArgumentException("配置已被其他操作修改（当前版本 " + currentRevision
+                        + "），请先重新调用 getMyWorkflow 获取最新编排后再试");
+            }
+            AiAgentConfigTableVO config = record.getConfig();
+            AiAgentConfigTableVO.Module module = config.getModule();
+            if (module == null) {
+                throw new IllegalArgumentException("智能体配置缺少模块配置，无法保存工作流编排");
+            }
+
+            boolean recordPromptHidden = Boolean.TRUE.equals(record.getPromptHidden());
+            Map<String, AiAgentConfigTableVO.Module.Agent> existingByName = indexAgentsByName(module.getAgents());
+            List<AiAgentConfigTableVO.Module.Agent> nextAgents = normalizePlanAgents(
+                    plan.getAgents(), existingByName, recordPromptHidden);
+            List<AiAgentConfigTableVO.Module.AgentWorkflow> nextWorkflows = normalizePlanWorkflows(plan.getWorkflows());
+            validatePlanGuardrails(nextAgents, nextWorkflows);
+            String entry = resolvePlanEntry(plan.getEntry(), module.getRunner(), nextAgents, nextWorkflows);
+
+            AiAgentConfigTableVO.Module.Runner runner = module.getRunner() == null
+                    ? new AiAgentConfigTableVO.Module.Runner() : module.getRunner();
+            runner.setAgentName(entry);
+            module.setRunner(runner);
+            module.setAgents(nextAgents);
+            module.setAgentWorkflows(nextWorkflows);
+
+            String effectiveKey = extractApiKey(config);
+            // 校验/装配失败时直接抛出：此时尚未 upsert 或替换 runtimeRegistry，旧配置与旧实例不受影响
+            configValidator.validate(config, effectiveKey);
+            boolean enabled = Boolean.TRUE.equals(config.getIsEnabled());
+            AiAgentRegisterVO assembled = null;
+            if (enabled) {
+                try {
+                    assembled = armoryService.assembleAgent(config);
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("工作流装配失败：" + describeError(e));
+                }
+            }
+
+            boolean yaml = isYamlConfigured(agentId);
+            boolean workflowOverridden = Boolean.TRUE.equals(record.getWorkflowOverridden()) || (yaml && !plan.isDryRun());
+            String source = yaml ? "YAML" : "CUSTOM";
+            if (plan.isDryRun()) {
+                return AiAgentWorkflowApplyResult.builder()
+                        .agentId(agentId)
+                        .source(source)
+                        .dryRun(true)
+                        .applied(false)
+                        .previousRevision(currentRevision)
+                        .revision(currentRevision)
+                        .entry(entry)
+                        .agentCount(nextAgents.size())
+                        .workflowCount(nextWorkflows.size())
+                        .workflowOverridden(Boolean.TRUE.equals(record.getWorkflowOverridden()))
+                        .message("编排方案校验与装配预览通过（尚未保存，传 dryRun=false 后应用）")
+                        .build();
+            }
+
+            int nextRevision = currentRevision + 1;
+            if (yaml) {
+                record.setWorkflowOverridden(true);
+            }
+            record.setRevision(nextRevision);
+            // 装配成功后才落库：校验或装配失败时数据库保持原配置
+            configRepository.upsert(record);
+            if (enabled && assembled != null) {
+                runtimeRegistry.put(AiAgentRuntime.ready(assembled, nextRevision));
+            } else {
+                runtimeRegistry.remove(agentId);
+            }
+            log.info("AI 工作流编排已应用：agentId={}, revision={}, entry={}, agents={}, workflows={}, source={}",
+                    agentId, nextRevision, entry, nextAgents.size(), nextWorkflows.size(), source);
+            return AiAgentWorkflowApplyResult.builder()
+                    .agentId(agentId)
+                    .source(source)
+                    .dryRun(false)
+                    .applied(true)
+                    .previousRevision(currentRevision)
+                    .revision(nextRevision)
+                    .entry(entry)
+                    .agentCount(nextAgents.size())
+                    .workflowCount(nextWorkflows.size())
+                    .workflowOverridden(workflowOverridden)
+                    .message(enabled
+                            ? "新工作流已保存并替换运行实例，将在下一轮对话生效（当前轮仍使用旧运行实例）"
+                            : "新工作流已保存；该智能体当前处于禁用状态，启用后生效")
+                    .build();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** 按名称索引已有子智能体（trim 后作为 key，忽略空项） */
+    private Map<String, AiAgentConfigTableVO.Module.Agent> indexAgentsByName(
+            List<AiAgentConfigTableVO.Module.Agent> agents) {
+        Map<String, AiAgentConfigTableVO.Module.Agent> result = new HashMap<>();
+        if (agents == null) {
+            return result;
+        }
+        for (AiAgentConfigTableVO.Module.Agent agent : agents) {
+            if (agent == null) {
+                continue;
+            }
+            String name = StringUtils.trimToNull(agent.getName());
+            if (name != null) {
+                result.putIfAbsent(name, agent);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 规范化编排方案中的子智能体：同名者省略 instruction/description/outputKey 时沿用原值，
+     * 显式传入空字符串 outputKey/description 可清空；新子智能体必须提供 instruction。
+     */
+    private List<AiAgentConfigTableVO.Module.Agent> normalizePlanAgents(
+            List<AiAgentConfigTableVO.Module.Agent> planAgents,
+            Map<String, AiAgentConfigTableVO.Module.Agent> existingByName,
+            boolean recordPromptHidden) {
+        List<AiAgentConfigTableVO.Module.Agent> result = new ArrayList<>();
+        for (int i = 0; i < planAgents.size(); i++) {
+            AiAgentConfigTableVO.Module.Agent item = planAgents.get(i);
+            if (item == null) {
+                throw new IllegalArgumentException("第 " + (i + 1) + " 个子智能体配置不能为空");
+            }
+            String name = StringUtils.trimToNull(item.getName());
+            if (name == null) {
+                throw new IllegalArgumentException("第 " + (i + 1) + " 个子智能体缺少名称 name");
+            }
+            AiAgentConfigTableVO.Module.Agent existing = existingByName.get(name);
+            String instruction = StringUtils.trimToNull(item.getInstruction());
+            boolean inheritedInstruction = false;
+            if (instruction == null && existing != null && StringUtils.isNotBlank(existing.getInstruction())) {
+                instruction = existing.getInstruction();
+                inheritedInstruction = true;
+            }
+            if (instruction == null) {
+                throw new IllegalArgumentException("子智能体「" + name + "」缺少系统提示词 instruction"
+                        + (existing == null ? "（新增子智能体必须提供 instruction）" : ""));
+            }
+            String description = item.getDescription() == null
+                    ? (existing == null ? null : existing.getDescription())
+                    : StringUtils.trimToNull(item.getDescription());
+            String outputKey = item.getOutputKey() == null
+                    ? (existing == null ? null : existing.getOutputKey())
+                    : StringUtils.trimToNull(item.getOutputKey());
+            Boolean promptHidden = inheritedInstruction
+                    ? (existing.getPromptHidden() == null ? recordPromptHidden : existing.getPromptHidden())
+                    : Boolean.FALSE;
+
+            AiAgentConfigTableVO.Module.Agent next = new AiAgentConfigTableVO.Module.Agent();
+            next.setName(name);
+            next.setInstruction(instruction);
+            next.setDescription(description);
+            next.setOutputKey(outputKey);
+            next.setPromptHidden(promptHidden);
+            result.add(next);
+        }
+        return result;
+    }
+
+    /** 规范化编排方案中的工作流：去空白、默认最大步数 3、connections 不开放（按 subAgents 顺序隐式连接） */
+    private List<AiAgentConfigTableVO.Module.AgentWorkflow> normalizePlanWorkflows(
+            List<AiAgentConfigTableVO.Module.AgentWorkflow> planWorkflows) {
+        List<AiAgentConfigTableVO.Module.AgentWorkflow> result = new ArrayList<>();
+        if (planWorkflows == null) {
+            return result;
+        }
+        for (int i = 0; i < planWorkflows.size(); i++) {
+            AiAgentConfigTableVO.Module.AgentWorkflow item = planWorkflows.get(i);
+            if (item == null) {
+                throw new IllegalArgumentException("第 " + (i + 1) + " 个工作流配置不能为空");
+            }
+            AiAgentConfigTableVO.Module.AgentWorkflow next = new AiAgentConfigTableVO.Module.AgentWorkflow();
+            next.setType(StringUtils.trimToNull(item.getType()) == null ? null : item.getType().trim().toLowerCase());
+            next.setName(StringUtils.trimToNull(item.getName()));
+            next.setDescription(StringUtils.trimToNull(item.getDescription()));
+            next.setMaxIterations(item.getMaxIterations() == null ? 3 : item.getMaxIterations());
+            if (item.getSubAgents() == null) {
+                next.setSubAgents(null);
+            } else {
+                List<String> subAgents = new ArrayList<>(item.getSubAgents().size());
+                for (String subAgent : item.getSubAgents()) {
+                    subAgents.add(StringUtils.trimToNull(subAgent));
+                }
+                next.setSubAgents(subAgents);
+            }
+            next.setConnections(null);
+            result.add(next);
+        }
+        return result;
+    }
+
+    /** 编排规模与名称约束：防止一次工具调用写入过大配置、死循环步数或名称互相覆盖 */
+    private void validatePlanGuardrails(List<AiAgentConfigTableVO.Module.Agent> agents,
+                                        List<AiAgentConfigTableVO.Module.AgentWorkflow> workflows) {
+        if (agents.size() > MAX_PLAN_AGENTS) {
+            throw new IllegalArgumentException("子智能体数量不能超过 " + MAX_PLAN_AGENTS + " 个");
+        }
+        if (workflows.size() > MAX_PLAN_WORKFLOWS) {
+            throw new IllegalArgumentException("工作流数量不能超过 " + MAX_PLAN_WORKFLOWS + " 个");
+        }
+        Set<String> names = new HashSet<>();
+        for (AiAgentConfigTableVO.Module.Agent agent : agents) {
+            String name = agent.getName();
+            if (name.length() > MAX_PLAN_NODE_NAME_LENGTH) {
+                throw new IllegalArgumentException("子智能体名称不能超过 " + MAX_PLAN_NODE_NAME_LENGTH + " 个字符：" + name);
+            }
+            if (!names.add(name)) {
+                throw new IllegalArgumentException("子智能体名称重复：" + name);
+            }
+        }
+        for (AiAgentConfigTableVO.Module.AgentWorkflow workflow : workflows) {
+            String name = StringUtils.trimToNull(workflow.getName());
+            if (name == null) {
+                throw new IllegalArgumentException("工作流名称不能为空");
+            }
+            if (name.length() > MAX_PLAN_NODE_NAME_LENGTH) {
+                throw new IllegalArgumentException("工作流名称不能超过 " + MAX_PLAN_NODE_NAME_LENGTH + " 个字符：" + name);
+            }
+            if (!names.add(name)) {
+                throw new IllegalArgumentException("工作流名称与已有子智能体或工作流重复：" + name);
+            }
+            Integer maxIterations = workflow.getMaxIterations();
+            if (maxIterations == null || maxIterations < 1 || maxIterations > MAX_PLAN_LOOP_ITERATIONS) {
+                throw new IllegalArgumentException("工作流「" + name + "」的 maxIterations 必须在 1~"
+                        + MAX_PLAN_LOOP_ITERATIONS + " 之间");
+            }
+            List<String> subAgents = workflow.getSubAgents();
+            if (subAgents != null && subAgents.size() > MAX_PLAN_SUB_AGENTS) {
+                throw new IllegalArgumentException("工作流「" + name + "」的子节点数量不能超过 " + MAX_PLAN_SUB_AGENTS + " 个");
+            }
+        }
+    }
+
+    /**
+     * 解析最终入口：显式 entry 优先；否则沿用仍然存在的旧入口；再否则取最后声明的 workflow / 第一个 agent。
+     * 入口是否存在最终由 AiAgentConfigValidator 统一校验。
+     */
+    private String resolvePlanEntry(String planEntry,
+                                    AiAgentConfigTableVO.Module.Runner currentRunner,
+                                    List<AiAgentConfigTableVO.Module.Agent> agents,
+                                    List<AiAgentConfigTableVO.Module.AgentWorkflow> workflows) {
+        Set<String> available = new HashSet<>();
+        for (AiAgentConfigTableVO.Module.Agent agent : agents) {
+            available.add(agent.getName());
+        }
+        for (AiAgentConfigTableVO.Module.AgentWorkflow workflow : workflows) {
+            if (workflow.getName() != null) {
+                available.add(workflow.getName());
+            }
+        }
+        String entry = StringUtils.trimToNull(planEntry);
+        if (entry == null && currentRunner != null) {
+            String current = StringUtils.trimToNull(currentRunner.getAgentName());
+            if (current != null && available.contains(current)) {
+                entry = current;
+            }
+        }
+        if (entry == null && !workflows.isEmpty()) {
+            entry = workflows.get(workflows.size() - 1).getName();
+        }
+        if (entry == null) {
+            entry = agents.get(0).getName();
+        }
+        return entry;
+    }
+
+    @Override
     public boolean deleteCustom(String agentId, Integer expectedRevision) {
         validateAgentId(agentId);
         if (isYamlConfigured(agentId)) {
@@ -760,7 +1054,9 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
     /**
      * 启动时把 YAML 中的智能体配置同步到数据库：
      * 首次出现则导入（revision=1）；已存在则用最新 YAML 覆盖配置内容（appName、描述、模型接入、提示词、工作流等），
-     * 但保留用户在前端修改过的展示名称、启用状态、模型接入、MCP 列表与技能列表。内容有变化时 revision+1，便于前端识别热更新。
+     * 但保留用户在前端修改过的展示名称、启用状态、模型接入、MCP 列表、技能列表，
+     * 以及已标记 workflowOverridden 的子智能体/工作流/入口编排（含 AI 工具自主编排）。
+     * 内容有变化时 revision+1，便于前端识别热更新。
      */
     private int syncYamlSeeds(Map<String, AiAgentConfigTableVO> seedTables) {
         int changed = 0;
@@ -797,6 +1093,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                                 .mcpOverridden(false)
                                 .skillOverridden(false)
                                 .modelOverridden(false)
+                                .workflowOverridden(false)
                                 .build());
                         log.info("AI 智能体 YAML 配置首次导入：agentId={}", agentId);
                         changed++;
@@ -808,6 +1105,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                     boolean keepMcp = Boolean.TRUE.equals(existing.getMcpOverridden());
                     boolean keepSkill = Boolean.TRUE.equals(existing.getSkillOverridden());
                     boolean keepModel = Boolean.TRUE.equals(existing.getModelOverridden());
+                    boolean keepWorkflow = Boolean.TRUE.equals(existing.getWorkflowOverridden());
                     resolveModelBinding(existing);
                     AiAgentConfigTableVO existingConfig = existing.getConfig();
                     if (keepName && existingConfig != null && existingConfig.getAgent() != null
@@ -826,6 +1124,13 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                     if (keepModel) {
                         copyModelOverride(existingConfig, config);
                     }
+                    if (keepWorkflow && existingConfig != null && existingConfig.getModule() != null
+                            && config.getModule() != null) {
+                        AiAgentConfigTableVO.Module existingModule = existingConfig.getModule();
+                        config.getModule().setAgents(existingModule.getAgents());
+                        config.getModule().setAgentWorkflows(existingModule.getAgentWorkflows());
+                        config.getModule().setRunner(existingModule.getRunner());
+                    }
                     if (Objects.equals(existingConfig, config)) {
                         continue;
                     }
@@ -838,6 +1143,7 @@ public class AiAgentConfigServiceImpl implements IAiAgentConfigService {
                             .mcpOverridden(keepMcp)
                             .skillOverridden(keepSkill)
                             .modelOverridden(keepModel)
+                            .workflowOverridden(keepWorkflow)
                             .build());
                     log.info("YAML 智能体配置已同步更新：agentId={}, revision={}", agentId, nextRevision);
                     changed++;

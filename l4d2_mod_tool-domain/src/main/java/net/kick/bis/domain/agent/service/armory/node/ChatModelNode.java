@@ -29,6 +29,8 @@ import net.kick.bis.domain.agent.service.armory.factory.DefaultArmoryFactory.Dyn
 import net.kick.bis.domain.agent.service.armory.mcp.client.factory.DefaultMcpClientFactory;
 import net.kick.bis.domain.agent.service.armory.skill.factory.DefaultSkillCreateFactory;
 import net.kick.bis.domain.agent.service.optimize.MergedSkillsToolCallback;
+import net.kick.bis.domain.agent.service.toolbackup.FileBackupToolCallback;
+import net.kick.bis.domain.agent.service.toolbackup.ToolFileBackupService;
 import net.kick.bis.wrench.structure.tree.StrategyHandler;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
 import org.springframework.ai.openai.OpenAiChatModel;
@@ -61,6 +63,9 @@ public class ChatModelNode extends AbstractArmorySupport{
 
     @Autowired
     private DefaultSkillCreateFactory defaultSkillCreateFactory;
+
+    @Autowired
+    private ToolFileBackupService toolFileBackupService;
 
     /**
      * @param requestParameter 装配命令（未使用）
@@ -120,7 +125,14 @@ public class ChatModelNode extends AbstractArmorySupport{
         }
         // 统一设置工具回调：tool-mcp-list 为空但 skill-list 非空时也不会 NPE
         if (!toolCallbacks.isEmpty()) {
-            openAiChatOptions.setToolCallbacks(toolCallbacks);
+            // 包一层文件写前备份装饰器：白名单写工具执行前自动做快照，只读/未登记工具直接透传
+            List<ToolCallback> wrappedCallbacks = new ArrayList<>(toolCallbacks.size());
+            for (ToolCallback callback : toolCallbacks) {
+                wrappedCallbacks.add(callback instanceof FileBackupToolCallback
+                        ? callback
+                        : new FileBackupToolCallback(callback, toolFileBackupService));
+            }
+            openAiChatOptions.setToolCallbacks(wrappedCallbacks);
         }
 
         OpenAiChatModel openAiChatModel = OpenAiChatModel.builder()

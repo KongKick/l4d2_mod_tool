@@ -5,9 +5,12 @@ import net.kick.bis.api.dto.ChatResponseDTO;
 import net.kick.bis.api.dto.ChatSessionSummaryDTO;
 import net.kick.bis.api.dto.ChatTurnDTO;
 import net.kick.bis.api.dto.CreateSessionResponseDTO;
+import net.kick.bis.api.dto.FileRestoreConflictDTO;
 import net.kick.bis.api.dto.RewindChatSessionResponseDTO;
+import net.kick.bis.api.dto.RewindFileRestoreDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiChatFileRestoreResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
@@ -100,6 +103,32 @@ public class AgentServiceDtoConverter {
             dto.setUserText(result.getUserText());
             dto.setRemovedEventCount(result.getRemovedEventCount());
             dto.setRemovedTurnCount(result.getRemovedTurnCount());
+            dto.setFileRestore(toFileRestoreDTO(result.getFileRestore()));
+        }
+        return dto;
+    }
+
+    /** 文件恢复领域结果 → API DTO；null 入参返回 null */
+    private RewindFileRestoreDTO toFileRestoreDTO(AiChatFileRestoreResult result) {
+        if (result == null) {
+            return null;
+        }
+        RewindFileRestoreDTO dto = new RewindFileRestoreDTO();
+        dto.setRestoredCount(result.getRestoredCount());
+        dto.setDeletedCount(result.getDeletedCount());
+        dto.setSkippedCount(result.getSkippedCount());
+        dto.setFailedCount(result.getFailedCount());
+        dto.setMetadataRestoredCount(result.getMetadataRestoredCount());
+        dto.setMetadataFailedCount(result.getMetadataFailedCount());
+        dto.setUnsupportedCount(result.getUnsupportedCount());
+        if (result.getWarnings() != null) {
+            dto.setWarnings(new java.util.ArrayList<>(result.getWarnings()));
+        }
+        dto.setErrorMessage(result.getErrorMessage());
+        if (result.getConflicts() != null) {
+            dto.setConflicts(result.getConflicts().stream()
+                    .map(c -> new FileRestoreConflictDTO(c.getPath(), c.getReason()))
+                    .toList());
         }
         return dto;
     }

@@ -40,3 +40,14 @@ ai:
   agent:
     config:
       enabled: true
+      # 会话上下文压缩（ADK EventsCompactionConfig）：滑动窗口摘要 + token 阈值滚动压缩
+      compaction:
+        enabled: true
+        # 每完成 N 个用户 invocation 触发一次滑动窗口摘要
+        compaction-interval: 6
+        # 相邻两次摘要重叠的 invocation 数，保持上下文连续（0 <= overlap-size < compaction-interval）
+        overlap-size: 1
+        # 单次模型请求前估算 token 超过该阈值触发滚动压缩；与 event-retention-size 成对配置
+        token-threshold: 48000
+        # 按 token 阈值压缩时保留的最近原始事件条数
+        event-retention-size: 10

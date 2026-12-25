@@ -78,6 +78,9 @@ public class AiAgentConfigPO extends BasePO{
     /** 模型接入是否被用户自定义过（YAML 同步时保留） */
     private Boolean modelOverridden;
 
+    /** 工作流编排是否被自定义过（YAML 同步时保留子智能体、工作流与入口） */
+    private Boolean workflowOverridden;
+
     /** 提示词是否隐藏（继承自 YAML 提示词的配置：保存后仍对页面脱敏） */
     private Boolean promptHidden;
 }

@@ -19,6 +19,10 @@ import net.kick.bis.api.dto.ConflictFileInfoDTO;
 import net.kick.bis.api.dto.ConflictTextPreviewDTO;
 import net.kick.bis.api.dto.ConflictTextPreviewRequestDTO;
 import net.kick.bis.api.dto.ConflictTextSaveRequestDTO;
+import net.kick.bis.api.dto.FileRestoreConflictDTO;
+import net.kick.bis.api.dto.RewindChatSessionRequestDTO;
+import net.kick.bis.api.dto.RewindChatSessionResponseDTO;
+import net.kick.bis.api.dto.RewindFileRestoreDTO;
 import net.kick.bis.api.dto.UpdateCheckResultDTO;
 import net.kick.bis.api.dto.UpdateDownloadRequestDTO;
 import net.kick.bis.api.dto.UpdateMirrorDTO;
@@ -57,6 +61,11 @@ import net.kick.bis.api.dto.VpkTextFileDTO;
 import net.kick.bis.api.dto.VpkTextSaveRequestDTO;
 import net.kick.bis.api.dto.VpkVtfPreviewDTO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
+import net.kick.bis.domain.agent.model.valobj.AiAgentWorkflowApplyResult;
+import net.kick.bis.domain.agent.model.valobj.AiAgentWorkflowPlan;
+import net.kick.bis.domain.agent.service.armory.mcp.server.workflowMcpService.valobj.McpWorkflowApplyResult;
+import net.kick.bis.domain.agent.service.armory.mcp.server.workflowMcpService.valobj.McpWorkflowPlan;
+import net.kick.bis.domain.agent.service.armory.mcp.server.workflowMcpService.valobj.McpWorkflowSnapshot;
 import net.kick.bis.domain.cfgStore.model.valobj.Config;
 import net.kick.bis.domain.cfgStore.model.valobj.GameDirHistoryEntry;
 import net.kick.bis.domain.conflict.model.valobj.ConflictFileInfo;
@@ -217,6 +226,16 @@ import org.springframework.context.annotation.ImportRuntimeHints;
         AiAgentConfigTableVO.Module.AgentWorkflow.class,
         AiAgentConfigTableVO.Module.AgentWorkflowConnection.class,
         AiAgentConfigTableVO.Module.Runner.class,
+        // AI 工作流编排：领域命令/结果 + 本地工具入参出参（Spring AI 生成 Schema 与反序列化）
+        AiAgentWorkflowPlan.class,
+        AiAgentWorkflowApplyResult.class,
+        McpWorkflowPlan.class,
+        McpWorkflowPlan.AgentSpec.class,
+        McpWorkflowPlan.WorkflowSpec.class,
+        McpWorkflowSnapshot.class,
+        McpWorkflowSnapshot.AgentSummary.class,
+        McpWorkflowSnapshot.WorkflowSummary.class,
+        McpWorkflowApplyResult.class,
         AiAgentConfigDTO.class,
         AiAgentConfigDTO.Agent.class,
         AiAgentConfigDTO.Module.class,
@@ -241,6 +260,11 @@ import org.springframework.context.annotation.ImportRuntimeHints;
         AiAgentConfigOptionsDTO.class,
         AiAgentConfigOptionsDTO.McpServiceDTO.class,
         AiAgentConfigOptionsDTO.McpToolDTO.class,
+        // 会话回滚与文件恢复接口 DTO（含 restoreFiles / fileRestore 新增字段访问器）
+        RewindChatSessionRequestDTO.class,
+        RewindChatSessionResponseDTO.class,
+        RewindFileRestoreDTO.class,
+        FileRestoreConflictDTO.class,
         // 冲突检测
         ConflictResult.class,
         ConflictGroup.class,

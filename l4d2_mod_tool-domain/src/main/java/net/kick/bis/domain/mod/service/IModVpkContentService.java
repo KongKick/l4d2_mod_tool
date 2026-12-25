@@ -101,4 +101,7 @@ public interface IModVpkContentService {
     VpkCommitResult commit(String sessionId) throws IOException;
 
     void cancel(String sessionId);
+
+    /** 查询编辑会话对应的源 VPK 路径（会话不存在时返回 null），供写前文件备份定位目标 */
+    java.nio.file.Path getEditSessionSourcePath(String sessionId);
 }

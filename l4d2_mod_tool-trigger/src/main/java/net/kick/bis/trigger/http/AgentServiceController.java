@@ -85,7 +85,7 @@ public class AgentServiceController implements IAgentService {
                     .info(e.getInfo())
                     .build();
         } catch (Exception e){
-            // TODO(重构): 这里只返回 UN_ERROR 错误码、未记录异常日志（createSession/chat 同样如此），线上排查会丢失堆栈；建议至少 log.error 保留原因，再决定是否对外暴露。
+            log.error("查询智能体配置列表失败", e);
             return Response.<List<AiAgentConfigResponseDTO>>builder()
                     .code(ResponseCode.UN_ERROR.getCode())
                     .info(ResponseCode.UN_ERROR.getInfo())
@@ -119,6 +119,7 @@ public class AgentServiceController implements IAgentService {
                     .info(e.getInfo())
                     .build();
         }catch (Exception e) {
+            log.error("创建会话失败 request={}", requestDTO, e);
             return Response.<CreateSessionResponseDTO>builder()
                     .code(ResponseCode.UN_ERROR.getCode())
                     .info(ResponseCode.UN_ERROR.getInfo())
@@ -164,6 +165,7 @@ public class AgentServiceController implements IAgentService {
                     .info(e.getInfo())
                     .build();
         }catch (Exception e){
+            log.error("普通对话失败", e);
             return Response.<ChatResponseDTO>builder()
                     .code(ResponseCode.UN_ERROR.getCode())
                     .info(ResponseCode.UN_ERROR.getInfo())
@@ -302,19 +304,21 @@ public class AgentServiceController implements IAgentService {
     /**
      * 查询某会话的全部对话轮次（用于切换历史会话时回填消息）。
      *
-     * @param requestDTO sessionId 必填
-     * @return 轮次列表（按时间升序）；参数为空返回 PARAM_IS_NULL；AppException 透传；其他异常返回 UN_ERROR
+     * @param requestDTO sessionId / userId 必填
+     * @return 轮次列表（按时间升序）；参数为空返回 PARAM_IS_NULL；会话不存在/无权等 AppException 透传；其他异常返回 UN_ERROR
      * 异常：内部捕获，不向外抛出
-     * 副作用：只读 ai_chat_turn 表
+     * 副作用：只读 ai_chat_session / ai_chat_turn 表
      */
     @Override
     @PostMapping("/listSessionTurns")
     public Response<List<ChatTurnDTO>> listSessionTurns(@RequestBody ChatSessionIdRequestDTO requestDTO) {
         try {
-            if (requestDTO == null || StringUtils.isBlank(requestDTO.getSessionId())) {
+            if (requestDTO == null
+                    || StringUtils.isBlank(requestDTO.getSessionId())
+                    || StringUtils.isBlank(requestDTO.getUserId())) {
                 return Response.error(ResponseCode.PARAM_IS_NULL.getCode(), ResponseCode.PARAM_IS_NULL.getInfo());
             }
-            List<AiChatTurnRecord> turns = chatService.listTurns(requestDTO.getSessionId());
+            List<AiChatTurnRecord> turns = chatService.listTurns(requestDTO.getSessionId(), requestDTO.getUserId());
             List<ChatTurnDTO> list = turns.stream()
                     .filter(Objects::nonNull)
                     .map(dtoConverter::toChatTurnDTO)
@@ -400,9 +404,10 @@ public class AgentServiceController implements IAgentService {
     /**
      * 回滚会话到指定轮次：edit（编辑重发）/ regenerate（重新生成）/ rollbackTo（回滚到此）。
      *
-     * <p>只回滚对话层（事件、轮次、session.state），AI 已通过工具产生的外部文件/配置改动不会自动还原。
+     * <p>默认只回滚对话层（事件、轮次、session.state）；当 restoreFiles=true 时，
+     * 还会按写前快照恢复被删除轮次中 AI 写工具修改过的文件、删除 AI 新建的文件，冲突项跳过并返回明细。
      *
-     * @param requestDTO sessionId / userId / turnId / mode 必填
+     * @param requestDTO sessionId / userId / turnId / mode 必填，restoreFiles 可选（默认 false）
      * @return 回滚结果（删除事件数、轮次数、目标轮用户提问文本）；
      *         参数为空返回 PARAM_IS_NULL；会话忙/不存在等 AppException 透传；其他异常返回 UN_ERROR
      * 异常：内部捕获，不向外抛出
@@ -424,7 +429,8 @@ public class AgentServiceController implements IAgentService {
                 return Response.error(ResponseCode.ILLEGAL_PARAMETER.getCode(), "不支持的回滚模式：" + requestDTO.getMode());
             }
             AiChatRewindResult result = chatService.rewindTurn(
-                    requestDTO.getSessionId(), requestDTO.getUserId(), requestDTO.getTurnId(), mode);
+                    requestDTO.getSessionId(), requestDTO.getUserId(), requestDTO.getTurnId(), mode,
+                    Boolean.TRUE.equals(requestDTO.getRestoreFiles()));
             return Response.success(dtoConverter.toRewindChatSessionResponseDTO(requestDTO.getSessionId(), result));
         } catch (AppException e) {
             return Response.<RewindChatSessionResponseDTO>builder()

@@ -27,15 +27,17 @@ import net.kick.bis.domain.agent.adapter.repository.IAiChatEventRepository;
 import net.kick.bis.domain.agent.adapter.repository.IAiChatSessionRepository;
 import net.kick.bis.domain.agent.adapter.repository.IAiChatTurnRepository;
 import net.kick.bis.domain.agent.model.entity.ChatCommandEntity;
-import net.kick.bis.domain.agent.model.valobj.AiAgentRegisterVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntimeStatus;
+import net.kick.bis.domain.agent.model.valobj.AiChatFileRestoreResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatRewindResult;
 import net.kick.bis.domain.agent.model.valobj.AiChatSessionRecord;
 import net.kick.bis.domain.agent.model.valobj.AiChatTurnRecord;
 import net.kick.bis.domain.agent.model.valobj.ChatRewindMode;
 import net.kick.bis.domain.agent.service.IChatService;
 import net.kick.bis.domain.agent.service.runtime.AgentRuntimeRegistry;
+import net.kick.bis.domain.agent.service.toolbackup.ToolBackupContextKeys;
+import net.kick.bis.domain.agent.service.toolbackup.ToolFileBackupService;
 import net.kick.bis.types.enums.ResponseCode;
 import net.kick.bis.types.exception.AppException;
 import org.apache.commons.lang3.StringUtils;
@@ -88,6 +90,9 @@ public class ChatService implements IChatService {
     @Autowired
     private IAiChatTurnRepository aiChatTurnRepository;
 
+    @Autowired
+    private ToolFileBackupService toolFileBackupService;
+
     /**
      * 会话级互斥表：key = sessionId，value 仅作占位。
      * 流式回合在 Flowable.defer 订阅时 putIfAbsent，进入终态（完成/失败/取消）后在 finalizeTurn 中释放；
@@ -120,10 +125,11 @@ public class ChatService implements IChatService {
     @Override
     public String createSession(String agentId, String userId) {
         AiAgentRuntime runtime = requireReadyRuntime(agentId);
-        AiAgentRegisterVO register = runtime.getRegister();
-        Runner runner = register.getRunner();
+        Runner runner = runtime.getRegister().getRunner();
+        // 以 Runner 实际使用的 appName 建会话：Runner 装配时可能把历史非法 appName（如含连字符）规范化，
+        // 若继续用配置原始值会导致后续 getSession 因 appName 不匹配而找不到会话。
         Session session = runner.sessionService()
-                .createSession(register.getAppName(), userId)
+                .createSession(runner.appName(), userId)
                 .blockingGet();
         String sessionId = session.id();
         aiChatSessionRepository.bindAgentId(sessionId, agentId);
@@ -165,13 +171,27 @@ public class ChatService implements IChatService {
     /**
      * 查询某会话的全部对话轮次，按时间升序，用于前端回填历史消息。
      *
+     * <p>带 userId 归属校验：会话不存在/已删除或不属于当前用户时抛 ILLEGAL_PARAMETER，防止仅凭 sessionId 越权读取历史。
+     *
      * @param sessionId 会话 id
+     * @param userId    用户 id（需与会话归属一致）
      * @return 轮次记录列表；没有时返回空列表
+     * @throws AppException 参数为空、会话不存在或无权操作时抛出
      */
     @Override
-    public List<AiChatTurnRecord> listTurns(String sessionId) {
+    public List<AiChatTurnRecord> listTurns(String sessionId, String userId) {
         if (StringUtils.isBlank(sessionId)) {
             throw new AppException(ResponseCode.PARAM_IS_NULL, "会话id为空");
+        }
+        if (StringUtils.isBlank(userId)) {
+            throw new AppException(ResponseCode.PARAM_IS_NULL, "用户id为空");
+        }
+        AiChatSessionRecord session = aiChatSessionRepository.findById(sessionId);
+        if (session == null) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "会话不存在或已删除");
+        }
+        if (StringUtils.isNotBlank(session.getUserId()) && !userId.equals(session.getUserId())) {
+            throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "无权操作该会话");
         }
         return aiChatTurnRepository.listBySessionId(sessionId);
     }
@@ -230,6 +250,14 @@ public class ChatService implements IChatService {
         if (!aiChatSessionRepository.logicalDelete(sessionId)) {
             throw new AppException(ResponseCode.ILLEGAL_PARAMETER, "会话不存在或已删除");
         }
+        // 逻辑删除的会话不再可回滚/恢复，清理其磁盘备份文件释放空间（失败只记日志，不影响删除结果）
+        if (toolFileBackupService != null) {
+            try {
+                toolFileBackupService.cleanupSessionBackups(sessionId);
+            } catch (Exception e) {
+                log.warn("清理会话备份文件失败 sessionId={} error={}", sessionId, e.getMessage());
+            }
+        }
     }
 
     /**
@@ -253,6 +281,16 @@ public class ChatService implements IChatService {
      */
     @Override
     public AiChatRewindResult rewindTurn(String sessionId, String userId, String turnId, ChatRewindMode mode) {
+        return rewindTurn(sessionId, userId, turnId, mode, false);
+    }
+
+    /**
+     * 回滚某轮次对话，并可选恢复被删除轮次造成的本地文件副作用。
+     *
+     * @param restoreFiles true 时按 ai_chat_tool_backup 中记录的最早写前快照恢复文件；false 只回滚对话层
+     */
+    @Override
+    public AiChatRewindResult rewindTurn(String sessionId, String userId, String turnId, ChatRewindMode mode, boolean restoreFiles) {
         if (StringUtils.isBlank(sessionId)) {
             throw new AppException(ResponseCode.PARAM_IS_NULL, "会话id为空");
         }
@@ -336,8 +374,37 @@ public class ChatService implements IChatService {
             throw new AppException(ResponseCode.SESSION_BUSY, "会话状态已变化，请刷新后重试");
         }
         result.setUserText(target.getUserText());
+        // 编辑/重新生成首轮会删光所有轮次：若当前标题仍是首轮自动生成的标题，则清空标题，
+        // 下次发送消息时 startTurn 的 fillTitleIfBlank 会按新的首条用户消息重新生成；
+        // 用户手动重命名过的标题不等于自动标题，保持不动，避免覆盖用户自定义名称。
+        if ((mode == ChatRewindMode.EDIT || mode == ChatRewindMode.REGENERATE)
+                && targetIndex == 0
+                && StringUtils.isNotBlank(session.getTitle())
+                && session.getTitle().equals(buildSessionTitle(target.getUserText()))) {
+            try {
+                aiChatSessionRepository.clearTitleIfMatches(sessionId, session.getTitle());
+            } catch (Exception e) {
+                log.warn("回滚后重置自动标题失败 sessionId={} error={}", sessionId, e.getMessage());
+            }
+        }
         log.info("会话回滚完成 sessionId={} turnId={} mode={} removedEvents={} removedTurns={}",
                 sessionId, turnId, mode, result.getRemovedEventCount(), result.getRemovedTurnCount());
+        if (restoreFiles) {
+            try {
+                AiChatFileRestoreResult fileRestore = toolFileBackupService.restoreForRemovedTurns(sessionId, deleteTurnIds);
+                result.setFileRestore(fileRestore);
+                log.info("会话回滚文件恢复完成 sessionId={} turnId={} restored={} deleted={} skipped={} failed={}",
+                        sessionId, turnId,
+                        fileRestore == null ? null : fileRestore.getRestoredCount(),
+                        fileRestore == null ? null : fileRestore.getDeletedCount(),
+                        fileRestore == null ? null : fileRestore.getSkippedCount(),
+                        fileRestore == null ? null : fileRestore.getFailedCount());
+            } catch (Exception e) {
+                // 对话层已经回滚成功：文件恢复异常记录到结果，不反向破坏已提交的会话回滚
+                log.error("会话回滚后恢复文件失败 sessionId={} turnId={}", sessionId, turnId, e);
+                result.setFileRestore(AiChatFileRestoreResult.error("恢复文件失败：" + e.getMessage()));
+            }
+        }
         return result;
     }
 
@@ -499,10 +566,13 @@ public class ChatService implements IChatService {
                 activeSessions.remove(sessionId);
                 return Flowable.error(e);
             }
-            // 3. 调 Runner：ADK 内部边产生 Event 边写 ai_chat_event；下游 doOnNext 同步喂给内存收集器
+            // 3. 调 Runner：把 turnId 通过 stateDelta 写入本次运行上下文，供写工具备份拦截器识别轮次；
+            //    ADK 内部边产生 Event 边写 ai_chat_event；下游 doOnNext 同步喂给内存收集器
             Flowable<Event> stream;
             try {
-                stream = runner.runAsync(userId, sessionId, content, runConfig);
+                stream = runner.runAsync(userId, sessionId, content, runConfig,
+                        Map.of(ToolBackupContextKeys.STATE_TURN_ID, turn.turnId,
+                                ToolBackupContextKeys.STATE_AGENT_ID, agentId));
             } catch (RuntimeException e) {
                 finalizeTurn(turn, TURN_STATUS_FAILED, e.getMessage());
                 return Flowable.error(e);

@@ -37,11 +37,11 @@ public interface AiAgentConfigMapper extends BaseMapper<AiAgentConfigPO> {
             INSERT INTO ai_agent_config (agent_id, agent_name, agent_desc, enabled, base_url, api_key,
                                          completions_path, embeddings_path, model, model_provider_id, config_json, revision,
                                          name_overridden, enabled_overridden, mcp_overridden, skill_overridden, model_overridden,
-                                         prompt_hidden, create_time, update_time, deleted)
+                                         workflow_overridden, prompt_hidden, create_time, update_time, deleted)
             VALUES (#{agentId}, #{agentName}, #{agentDesc}, #{enabled}, #{baseUrl}, #{apiKey},
                     #{completionsPath}, #{embeddingsPath}, #{model}, #{modelProviderId}, #{configJson}, #{revision},
                     #{nameOverridden}, #{enabledOverridden}, #{mcpOverridden}, #{skillOverridden}, #{modelOverridden},
-                    #{promptHidden}, #{createTime}, #{updateTime}, 0)
+                    #{workflowOverridden}, #{promptHidden}, #{createTime}, #{updateTime}, 0)
             ON CONFLICT(agent_id) DO UPDATE SET
                 agent_name = excluded.agent_name,
                 agent_desc = excluded.agent_desc,
@@ -59,6 +59,7 @@ public interface AiAgentConfigMapper extends BaseMapper<AiAgentConfigPO> {
                 mcp_overridden = excluded.mcp_overridden,
                 skill_overridden = excluded.skill_overridden,
                 model_overridden = excluded.model_overridden,
+                workflow_overridden = excluded.workflow_overridden,
                 prompt_hidden = excluded.prompt_hidden,
                 update_time = excluded.update_time,
                 deleted = 0

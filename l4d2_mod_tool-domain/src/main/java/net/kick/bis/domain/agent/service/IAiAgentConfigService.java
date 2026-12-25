@@ -12,6 +12,8 @@ import net.kick.bis.domain.agent.model.valobj.AiAgentConfigCustomUpdate;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigRecord;
 import net.kick.bis.domain.agent.model.valobj.AiAgentConfigTableVO;
 import net.kick.bis.domain.agent.model.valobj.AiAgentRuntime;
+import net.kick.bis.domain.agent.model.valobj.AiAgentWorkflowApplyResult;
+import net.kick.bis.domain.agent.model.valobj.AiAgentWorkflowPlan;
 
 import java.util.List;
 import java.util.Map;
@@ -139,6 +141,22 @@ public interface IAiAgentConfigService {
      * @return 更新后的配置记录
      */
     AiAgentConfigRecord updateCustomConfig(String agentId, AiAgentConfigCustomUpdate update);
+
+    /**
+     * 仅替换智能体自身的工作流编排：子智能体（agents）、工作流（agentWorkflows）与入口（runner.agentName），
+     * 不修改模型接入、MCP、技能与展示信息。校验 → 装配 → 落库 → 原子替换运行态；
+     * 校验或装配失败时数据库与旧运行实例保持不变。
+     *
+     * <p>YAML 来源的智能体也允许通过本方法保存编排，成功后记录 workflowOverridden 标记，
+     * 后续 YAML 同步会保留 AI 写入的工作流，不会因重启被 YAML 文件覆盖。
+     * 新运行实例在下一轮对话生效，当前正在执行的事件流继续使用旧 Runner。
+     *
+     * @param agentId 智能体 ID（通常来自当前工具调用上下文）
+     * @param plan    完整编排方案；dryRun=true 时只校验与装配预览，不落库也不替换运行态
+     * @return 编排结果说明
+     * @throws IllegalArgumentException 配置不存在、版本冲突、方案非法、校验或装配失败
+     */
+    AiAgentWorkflowApplyResult applyWorkflowPlan(String agentId, AiAgentWorkflowPlan plan);
 
     /**
      * 删除自定义智能体配置（仅 CUSTOM 可删除；YAML 配置由文件维护，删除会被拒绝）。

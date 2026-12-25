@@ -1,21 +1,18 @@
 package net.kick.bis.domain.agent.model.valobj;
 
 /*
- * 文件职责：智能体运行态条目——装配结果 + 配置版本 + 该运行实例的会话映射。
+ * 文件职责：智能体运行态条目——装配结果 + 配置版本 + 运行状态。
  * 所属领域：agent。
  * 关键依赖：AiAgentRegisterVO、AiAgentRuntimeStatus。
  * 被谁调用：AgentRuntimeRegistry 保存；ChatService 读取；AiAgentConfigService 展示状态。
  * 数据来源/去向：内存对象，不落盘；配置每次成功保存后整体替换。
- * 结构说明：会话映射放在运行实例内部，运行实例被替换时旧会话随旧 Runner 一起失效。
+ * 结构说明：会话已全部持久化到 SQLite（SqliteSessionService），运行实例不再持有内存会话映射。
  */
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 运行中的智能体条目。
@@ -44,10 +41,6 @@ public class AiAgentRuntime {
     /** 装配完成时间（epoch 毫秒） */
     private Long loadedAt;
 
-    /** 该运行实例对应的 userId → sessionId 映射 */
-    @Builder.Default
-    private Map<String, String> userSessions = new ConcurrentHashMap<>();
-
     /** 创建 READY 运行条目 */
     public static AiAgentRuntime ready(AiAgentRegisterVO register, int revision) {
         return AiAgentRuntime.builder()
@@ -56,7 +49,6 @@ public class AiAgentRuntime {
                 .register(register)
                 .status(AiAgentRuntimeStatus.READY)
                 .loadedAt(System.currentTimeMillis())
-                .userSessions(new ConcurrentHashMap<>())
                 .build();
     }
 
@@ -68,7 +60,6 @@ public class AiAgentRuntime {
                 .status(AiAgentRuntimeStatus.FAILED)
                 .error(error)
                 .loadedAt(System.currentTimeMillis())
-                .userSessions(new ConcurrentHashMap<>())
                 .build();
     }
 }

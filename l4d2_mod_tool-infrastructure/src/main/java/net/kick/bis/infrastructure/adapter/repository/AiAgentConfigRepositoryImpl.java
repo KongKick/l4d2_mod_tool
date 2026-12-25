@@ -114,6 +114,7 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
                 .mcpOverridden(Boolean.TRUE.equals(record.getMcpOverridden()))
                 .skillOverridden(Boolean.TRUE.equals(record.getSkillOverridden()))
                 .modelOverridden(Boolean.TRUE.equals(record.getModelOverridden()))
+                .workflowOverridden(Boolean.TRUE.equals(record.getWorkflowOverridden()))
                 .promptHidden(Boolean.TRUE.equals(record.getPromptHidden()))
                 .createTime(now)
                 .updateTime(now)
@@ -205,6 +206,7 @@ public class AiAgentConfigRepositoryImpl implements IAiAgentConfigRepository {
                 .mcpOverridden(Boolean.TRUE.equals(po.getMcpOverridden()))
                 .skillOverridden(Boolean.TRUE.equals(po.getSkillOverridden()))
                 .modelOverridden(Boolean.TRUE.equals(po.getModelOverridden()))
+                .workflowOverridden(Boolean.TRUE.equals(po.getWorkflowOverridden()))
                 .promptHidden(Boolean.TRUE.equals(po.getPromptHidden()))
                 .build();
     }

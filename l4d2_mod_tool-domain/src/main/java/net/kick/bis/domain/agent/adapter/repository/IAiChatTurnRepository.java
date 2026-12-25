@@ -42,4 +42,13 @@ public interface IAiChatTurnRepository {
      * 副作用：只读 ai_chat_turn 表
      */
     List<AiChatTurnRecord> listBySessionId(String sessionId);
+
+    /**
+     * 启动补偿：把所有遗留的 streaming 轮次标记为 failed（服务异常中断，生成未完成）。
+     *
+     * @param errorMessage 写入 error_message 的失败原因
+     * @return 实际补偿的轮次数
+     * 副作用：更新 ai_chat_turn 表残留的 streaming 行（status / error_message / finish_time / update_time）
+     */
+    int failStaleStreamingTurns(String errorMessage);
 }

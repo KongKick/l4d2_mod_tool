@@ -34,4 +34,38 @@ public class AiAgentAutoConfigProperties {
 
     private Map<String, AiAgentConfigTableVO> tables;
 
+    /**
+     * 会话上下文压缩配置（全局生效，装配时写入 ADK EventsCompactionConfig）。
+     *
+     * <p>默认同时开启两套压缩：
+     * <ul>
+     *   <li>滑动窗口：每完成 {@code compactionInterval} 个用户 invocation 生成一条摘要事件；</li>
+     *   <li>token 阈值：每次模型请求前估算上下文 token，超过阈值时滚动压缩并保留尾部
+     *       {@code eventRetentionSize} 条原始事件。</li>
+     * </ul>
+     */
+    private Compaction compaction = new Compaction();
+
+    /**
+     * 上下文压缩参数。
+     */
+    @Data
+    public static class Compaction {
+
+        /** 是否启用压缩；关闭时 Runner 仍走 App 路径，但不携带压缩配置。 */
+        private boolean enabled = true;
+
+        /** 触发滑动窗口压缩的新增 invocation 数量（必须大于 0）。 */
+        private int compactionInterval = 6;
+
+        /** 相邻两次滑动窗口摘要重叠的 invocation 数量（0 <= overlap < interval）。 */
+        private int overlapSize = 1;
+
+        /** token 阈值；与 eventRetentionSize 成对配置，置空则只启用滑动窗口压缩。 */
+        private Integer tokenThreshold = 48000;
+
+        /** 按 token 阈值压缩时保留的尾部原始事件数；与 tokenThreshold 成对配置。 */
+        private Integer eventRetentionSize = 10;
+    }
+
 }

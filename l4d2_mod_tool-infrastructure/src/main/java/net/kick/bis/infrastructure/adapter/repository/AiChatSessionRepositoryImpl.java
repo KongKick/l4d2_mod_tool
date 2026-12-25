@@ -172,6 +172,14 @@ public class AiChatSessionRepositoryImpl implements IAiChatSessionRepository {
         return aiChatSessionMapper.fillTitleIfBlank(sessionId, title) > 0;
     }
 
+    @Override
+    public boolean clearTitleIfMatches(String sessionId, String expectedTitle) {
+        if (sessionId == null || sessionId.isBlank() || expectedTitle == null || expectedTitle.isBlank()) {
+            return false;
+        }
+        return aiChatSessionMapper.clearTitleIfMatches(sessionId, expectedTitle, LocalDateTime.now()) > 0;
+    }
+
     /**
      * 会话回滚原子落库：删事件 → 逻辑删轮次 → CAS 回退会话状态。
      * 任一步失败（含版本冲突抛 IllegalStateException）整个 Spring 事务回滚。

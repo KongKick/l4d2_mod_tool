@@ -25,4 +25,7 @@ public class RewindChatSessionRequestDTO {
 
     /** 回滚模式，必填：edit=编辑重发（截断到该轮之前）/ regenerate=重新生成（同 edit）/ rollbackTo=保留该轮及之前 */
     private String mode;
+
+    /** 是否同时按写前快照恢复被删除轮次产生的本地文件副作用，默认 false（只回滚对话层） */
+    private Boolean restoreFiles;
 }

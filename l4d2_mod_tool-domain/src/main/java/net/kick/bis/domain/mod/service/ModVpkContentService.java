@@ -186,6 +186,11 @@ public class ModVpkContentService implements IModVpkContentService {
         vpkContentService.cancel(sessionId);
     }
 
+    @Override
+    public java.nio.file.Path getEditSessionSourcePath(String sessionId) {
+        return vpkContentService.getEditSessionSourcePath(sessionId);
+    }
+
     private Path resolve(String addonDir, String fileName) {
         ModFileLocator.requireSafeFileName(fileName);
         Path root = Paths.get(addonDir);

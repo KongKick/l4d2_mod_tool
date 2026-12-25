@@ -76,6 +76,14 @@ public interface IModMetaRepository {
     void renameMeta(String oldFileName, String newFileName);
 
     /**
+     * 按原始快照整行恢复缓存（会话回滚补偿元数据时调用）。
+     *
+     * @param cache 写前捕获的缓存条目
+     * 副作用：写入或覆盖 mod_meta 表中对应 file_name 的完整一行
+     */
+    void restoreMeta(ModMetaCache cache);
+
+    /**
      * 清理不在当前文件列表中的缓存行，避免长期残留。
      *
      * @param keepFileNames 需要保留的文件名（小写）

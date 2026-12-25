@@ -87,6 +87,11 @@ public class AiChatTurnRepositoryImpl implements IAiChatTurnRepository {
         return result;
     }
 
+    @Override
+    public int failStaleStreamingTurns(String errorMessage) {
+        return aiChatTurnMapper.failAllStreaming(errorMessage, LocalDateTime.now());
+    }
+
     /** PO → 领域记录 */
     private AiChatTurnRecord toRecord(AiChatTurnPO po) {
         return AiChatTurnRecord.builder()
